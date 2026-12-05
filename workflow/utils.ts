@@ -36,12 +36,11 @@ interface StoryFetchOptions {
 }
 
 const SELF_HOSTED_MARKDOWN_NODES = [
-  'https://2md.aiurl.tw', // Primary
+  'https://2md.david888.com', // Primary
   'https://2md.glsoft.ai', // Secondary
-  'https://create360.ai', // Fallback
 ]
 
-const PRIMARY_READER_BATCH_URL = 'https://2md.aiurl.tw/v1/batch'
+const PRIMARY_READER_BATCH_URL = 'https://2md.david888.com/v1/batch'
 const MIN_READER_CONTENT_CHARS = 50
 
 interface BatchReaderPage {

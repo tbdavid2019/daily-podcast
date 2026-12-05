@@ -2,6 +2,14 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-05] 更換自架 Markdown 擷取節點為 `2md.david888.com` 與 `2md.glsoft.ai`
+
+- **調整自架 Markdown Reader 節點清單與批次端點 (`workflow/utils.ts`)**：
+  - 將 `SELF_HOSTED_MARKDOWN_NODES` 由 `2md.aiurl.tw`、`2md.glsoft.ai`、`create360.ai` 更新為 `https://2md.david888.com`（Primary）與 `https://2md.glsoft.ai`（Secondary）。
+  - 將 `PRIMARY_READER_BATCH_URL` 更新為 `https://2md.david888.com/v1/batch`。
+- **同步更新測試與文件 (`tests/workflow-efficiency.test.ts`、`tests/reddit.test.ts`、`README.md`)**：
+  - 更新單元測試斷言與 README 內容來源說明，確保不再依賴 `2md.aiurl.tw` 與 `create360.ai` 作為文章擷取節點。
+
 ## [2026-11-24] 鎖定 Workflow 執行區於美國 (`jurisdiction: "us"`)、支援 Gemini TTS 自訂端點並補產 2026-11-23 音訊
 
 - **排查 `2026-11-23` RSS 缺集原因**：

@@ -95,15 +95,16 @@ describe('workflow retry budgets', () => {
     }
   })
 
-  it('uses only the three self-hosted readers without forwarding authorization', async () => {
+  it('uses only the two self-hosted readers without forwarding authorization', async () => {
     const source = await readFile(new URL('../workflow/utils.ts', import.meta.url), 'utf8')
     const readerStart = source.indexOf('async function getContentFromReader')
     const readerEnd = source.indexOf('export async function getHackerNewsTopStories')
     const readerSource = source.slice(readerStart, readerEnd)
 
-    assert.match(source, /'https:\/\/2md\.aiurl\.tw'/)
+    assert.match(source, /'https:\/\/2md\.david888\.com'/)
     assert.match(source, /'https:\/\/2md\.glsoft\.ai'/)
-    assert.match(source, /'https:\/\/create360\.ai'/)
+    assert.doesNotMatch(source, /2md\.aiurl\.tw/)
+    assert.doesNotMatch(source, /'https:\/\/create360\.ai'/)
     assert.doesNotMatch(source, /r\.jina\.ai/)
     assert.doesNotMatch(source, /Firecrawl|FIRECRAWL|firecrawl/)
     assert.doesNotMatch(readerSource, /Authorization/)
