@@ -12,7 +12,9 @@
 - **切斷抓取與 LLM 階段之 Subrequest 累計 (`workflow/index.ts`)**：
   - 在 `extract evidence dossier batch` 迴圈前新增 `step.sleep('pause before extract evidence dossiers', breakTime)`，避免無 Reddit 故事時新聞／留言抓取與 LLM 萃取及重試共用單次 Worker invocation 的 50 個外部 subrequest 上限而觸發 `Too many subrequests by single Worker invocation`。
 - **多層 LLM Fallback 錯誤透視 (`workflow/llm.ts`、`tests/llm-fallback.test.ts`)**：
-  - 修正 `runWithLlmFallback()` 在多組 provider 全部失敗且最後一個錯誤訊息非空時只拋出 `lastError` 的問題，改為彙整所有層級（如 `[primary:group/do] ... | [fallback-1:gemini-4-hydrogen] ...`）的失敗原因，避免遮蔽 Primary 節點真實錯誤。
+  - 修正 `runWithLlmFallback()` 在多組 provider 全部失敗且最後一個錯誤訊息非空時只拋出 `lastError` 的問題，改為彙整所有層級（如 `[primary:group/do] ... | [fallback-1:gemini-3.8-flash] ...`）的失敗原因，避免遮蔽 Primary 節點真實錯誤。
+- **將 Fallback 1 模型由 `gemini-4-hydrogen` 切回 `gemini-3.8-flash` (`worker/wrangler.example.jsonc`、`worker/wrangler.jsonc`)**：
+  - 實測 `llm.glsoft.ai/v1` 主節點 `group/do` 目前回傳 `HTTP 503`（`Antigravity (local agy CLI): agy CLI not found on this machine`），且 `gemini-4-hydrogen` 在長腳本步驟（`generate podcast script`）於 Google OpenAI 相容端點容易在思考階段靜默逾時回傳 `Empty SSE completion stream`；將 `LLM_FALLBACK_1_MODEL` 與 `LLM_FALLBACK_1_THINKING_MODEL` 改為 `gemini-3.8-flash` 以確保腳本生成穩定完成。
 
 ## [2026-12-05] 更換自架 Markdown 擷取節點為 `2md.david888.com` 與 `2md.glsoft.ai`
 
