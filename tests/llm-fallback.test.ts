@@ -123,23 +123,50 @@ describe('LLM fallback execution', () => {
     assert.deepEqual(attempts, ['primary', 'fallback-1'])
   })
 
-  it('rethrows the last provider error when every configured provider fails', async () => {
+  it('rethrows the single provider error when only one provider is configured', async () => {
+    const configs = createLlmConfigs({
+      LLM_PRIMARY_API_KEY: 'primary-key',
+      LLM_PRIMARY_MODEL: 'primary-model',
+    })
+    const singleError = new Error('primary failed')
+
+    await assert.rejects(
+      runWithLlmFallback(configs, 'test operation', async () => {
+        throw singleError
+      }),
+      error => error === singleError,
+    )
+  })
+
+  it('aggregates all provider attempt summaries when multiple configured providers fail', async () => {
     const configs = createLlmConfigs({
       LLM_PRIMARY_API_KEY: 'primary-key',
       LLM_PRIMARY_MODEL: 'primary-model',
       LLM_FALLBACK_1_API_KEY: 'fallback-key',
       LLM_FALLBACK_1_MODEL: 'fallback-model',
     })
-    const lastError = new Error('fallback failed')
+    const lastError = Object.assign(new Error('HTTP 400: Please pass a valid API key'), {
+      name: 'AI_APICallError',
+      statusCode: 400,
+    })
 
     await assert.rejects(
       runWithLlmFallback(configs, 'test operation', async (config) => {
         if (config.id === 'fallback-1') {
           throw lastError
         }
-        throw new Error('primary failed')
+        throw Object.assign(new Error('HTTP 401: invalid magpie key'), {
+          name: 'AI_APICallError',
+          statusCode: 401,
+        })
       }),
-      error => error === lastError,
+      (error: Error) => {
+        assert.equal(error.name, 'AI_APICallError')
+        assert.equal(error.cause, lastError)
+        assert.match(error.message, /\[primary:primary-model\] HTTP 401/)
+        assert.match(error.message, /\[fallback-1:fallback-model\] HTTP 400/)
+        return true
+      },
     )
   })
 

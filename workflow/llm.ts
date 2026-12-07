@@ -469,9 +469,13 @@ export async function runWithLlmFallback<T, C extends LlmConfig>(
     }
   }
 
-  // Construct a fresh Error when the provider error has an empty or workerd "<none>" message so
-  // Cloudflare Workflows always shows every provider's real failure reason.
-  if (!(lastError instanceof Error) || isPlaceholderErrorMessage(lastError.message)) {
+  // Construct a fresh Error whenever multiple providers failed or the last error has an empty /
+  // workerd "<none>" message so Cloudflare Workflows always surfaces every provider's real failure reason.
+  if (
+    attemptSummaries.length > 1
+    || !(lastError instanceof Error)
+    || isPlaceholderErrorMessage(lastError.message)
+  ) {
     const errorName = lastError instanceof Error && lastError.name ? lastError.name : 'LLMError'
     const summaryError = new Error(`${errorName}: ${attemptSummaries.join(' | ')}`, { cause: lastError })
     summaryError.name = errorName
