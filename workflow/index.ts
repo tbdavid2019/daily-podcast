@@ -525,6 +525,9 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
     let redditStoryIndex = 0
 
     for (const [storyIndex, story] of stories.entries()) {
+      if (storyIndex > 0 && storyIndex % 6 === 0) {
+        await step.sleep(`pause during story fetch ${storyIndex}`, breakTime)
+      }
       if (story.source === 'reddit') {
         redditStoryIndex += 1
         await step.sleep(`wait for reddit rss ${redditStoryIndex}`, REDDIT_RSS_RATE_LIMIT_DELAY)
@@ -904,6 +907,10 @@ ${dossiersString}
       }
     }
 
+    // Yield to a fresh Worker invocation before KV save & catalog backfill so prior R2/LLM calls
+    // do not share the Free Plan 50-subrequest budget with save + downstream Workflow triggers.
+    await step.sleep('pause before save script to kv', breakTime)
+
     // Save the final script, the dedupe indexes, topic archive, and update the episode index.
     await step.do('save script to kv', IO_STEP_CONFIG, async () => {
       const dossiers = await loadDossiersFromR2(preparedStories)
@@ -975,7 +982,7 @@ ${dossiersString}
         const presentDates = new Set(workingCatalog.entries.map(e => e.date))
         presentDates.add(displayDate)
         const missingDates = nextDates.filter(d => !presentDates.has(d))
-        const batchMissing = missingDates.slice(0, 20)
+        const batchMissing = missingDates.slice(0, 10)
         if (batchMissing.length > 0) {
           const pastRecords = await Promise.all(batchMissing.map(async (pastDate) => {
             const rawScript = await kvGet<GeneratedScriptData>(`script:${runEnv}:${variant}:${pastDate}`, 'json')
@@ -1043,6 +1050,9 @@ ${dossiersString}
     })
 
     kvRequestLogger.checkpoint('after save script to kv')
+
+    // Ensure downstream workflow triggers start in a clean subrequest budget after KV/R2 writes.
+    await step.sleep('pause before trigger downstream workflows', breakTime)
 
     // Trigger Audio Workflow
     const audioInstanceId = await step.do('trigger audio workflow', IO_STEP_CONFIG, async () => {
