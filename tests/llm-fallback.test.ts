@@ -68,7 +68,7 @@ describe('LLM fallback configuration', () => {
       {
         id: 'primary',
         apiKey: 'test-key',
-        baseUrl: 'https://llm.aiurl.tw/v1',
+        baseUrl: 'https://llm.glsoft.ai/v1',
         model: 'group/do',
         thinkingModel: 'group/do',
       },
@@ -86,7 +86,7 @@ describe('LLM fallback configuration', () => {
       {
         id: 'primary',
         apiKey: 'primary-key',
-        baseUrl: 'https://llm.aiurl.tw/v1',
+        baseUrl: 'https://llm.glsoft.ai/v1',
         model: 'group/do',
         thinkingModel: 'group/do',
       },

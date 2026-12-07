@@ -2,6 +2,16 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-07] 切換主 LLM 端點至 `llm.glsoft.ai/v1`、補齊 Fallback 與 US 區域綁定並隔離 Dossier Subrequest 預算
+
+- **更換主 LLM 代理端點 (`workflow/llm.ts`、`worker/wrangler.example.jsonc`、`worker/.env.production.example`、`tests/llm-fallback.test.ts`)**：
+  - 因 `https://llm.aiurl.tw/v1` 停用，將 `DEFAULT_LLM_BASE_URL` 與範本 `LLM_PRIMARY_BASE_URL` 更新為 `https://llm.glsoft.ai/v1`。
+- **排查 `2026-12-07` 未產出與 LLM Fallback 失效原因，同步生產設定 (`worker/wrangler.jsonc`)**：
+  - 發現 `worker/wrangler.jsonc` 仍殘留舊版 `OPENAI_BASE_URL`（Google）與 `models/gemini-flash-latest`，未配置 `LLM_PRIMARY_*` 與 `LLM_FALLBACK_1_*`，導致 Primary 與 Fallback 1 雙雙繼承並打向同一個 Google 端點而同時撞上 `HTTP 429` 配額上限；同時 Workflow 綁定也回退為非 US 版本。
+  - 已對齊 [worker/wrangler.example.jsonc](worker/wrangler.example.jsonc) 補回 `LLM_PRIMARY_BASE_URL`（`https://llm.glsoft.ai/v1` / `group/do`）、`LLM_FALLBACK_1_*`（Google `gemini-4-hydrogen`）、`GEMINI_TTS_MODEL`（`gemini-3.8-flash-lite-tts`）、決策引擎變數與 `daily-podcast-workflow-us` / `daily-podcast-audio-workflow-us`（`jurisdiction: "us"`）。
+- **切斷抓取與 LLM 階段之 Subrequest 累計 (`workflow/index.ts`)**：
+  - 在 `extract evidence dossier batch` 迴圈前新增 `step.sleep('pause before extract evidence dossiers', breakTime)`，避免無 Reddit 故事時新聞／留言抓取與 LLM 萃取及重試共用單次 Worker invocation 的 50 個外部 subrequest 上限而觸發 `Too many subrequests by single Worker invocation`。
+
 ## [2026-12-05] 更換自架 Markdown 擷取節點為 `2md.david888.com` 與 `2md.glsoft.ai`
 
 - **調整自架 Markdown Reader 節點清單與批次端點 (`workflow/utils.ts`)**：

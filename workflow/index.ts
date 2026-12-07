@@ -618,6 +618,12 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
 
     // TRIZ #2: Batched single-extraction Evidence Dossiers cached in R2 and shared across zh/en,
     // avoiding giant full-corpus TPM bursts and eliminating the 65s cooldown.
+    if (preparedStories.length > 0) {
+      // Yield to a fresh Worker invocation so upstream article/comment fetches do not share the
+      // Free Plan 50-subrequest budget with LLM extraction and fallback attempts.
+      await step.sleep('pause before extract evidence dossiers', breakTime)
+    }
+
     const DOSSIER_BATCH_SIZE = 4
     const dossierMaxTokens = Math.min(maxTokens * 2, completionTokenLimit)
 
