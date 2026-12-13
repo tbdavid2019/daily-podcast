@@ -15,8 +15,8 @@ export interface CommentsProps {
   showHeader?: boolean
 }
 
-const GARRUL_API = 'https://garrul.ai360.workers.dev'
-const GARRUL_SCRIPT_SRC = 'https://garrul.ai360.workers.dev/embed.js'
+const GARRUL_API = 'https://garrul.raspy-salad-a4b7.workers.dev'
+const GARRUL_SCRIPT_SRC = 'https://garrul.raspy-salad-a4b7.workers.dev/embed.js'
 const GARRUL_SCRIPT_ID = 'garrul-embed-script'
 
 export function Comments({

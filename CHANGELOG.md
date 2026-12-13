@@ -2,6 +2,11 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-14] 更新 Garrul 留言板後端位址
+
+- **更換留言嵌入端點 (`components/comments.tsx`、`tests/comments.test.ts`)**：
+  - 將 `GARRUL_API` 與 `GARRUL_SCRIPT_SRC` 由舊的 `https://garrul.ai360.workers.dev` 更新為新的 Cloudflare Worker 實例 `https://garrul.raspy-salad-a4b7.workers.dev`。
+
 ## [2026-12-07] 切換主 LLM 端點至 `llm.glsoft.ai/v1`、補齊 Fallback 與 US 區域綁定並隔離 Dossier Subrequest 預算
 
 - **更換主 LLM 代理端點 (`workflow/llm.ts`、`worker/wrangler.example.jsonc`、`worker/.env.production.example`、`tests/llm-fallback.test.ts`)**：

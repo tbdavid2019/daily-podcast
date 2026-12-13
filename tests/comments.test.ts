@@ -9,8 +9,8 @@ describe('Garrul comments integration', () => {
     const commentsSrc = await readFile(new URL('components/comments.tsx', rootUrl), 'utf8')
 
     // Garrul API and Script URLs
-    assert.match(commentsSrc, /https:\/\/garrul\.ai360\.workers\.dev/)
-    assert.match(commentsSrc, /https:\/\/garrul\.ai360\.workers\.dev\/embed\.js/)
+    assert.match(commentsSrc, /https:\/\/garrul\.raspy-salad-a4b7\.workers\.dev/)
+    assert.match(commentsSrc, /https:\/\/garrul\.raspy-salad-a4b7\.workers\.dev\/embed\.js/)
 
     // Layout stability min-height 220px
     assert.match(commentsSrc, /minHeight:\s*'220px'/)
@@ -36,8 +36,8 @@ describe('Garrul comments integration', () => {
   it('embeds comments at the bottom of ArticleCard when showFooter is enabled', async () => {
     const cardSrc = await readFile(new URL('components/article-card.tsx', rootUrl), 'utf8')
 
-    // Imports Comments
-    assert.match(cardSrc, /import\s+\{\s*Comments\s*\}\s+from\s+'@\/components\/comments'/)
+    // Imports Comments (static or dynamic)
+    assert.match(cardSrc, /@\/components\/comments/)
 
     // Embeds <Comments />
     assert.match(cardSrc, /<Comments/)
