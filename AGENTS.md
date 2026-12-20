@@ -17,7 +17,7 @@ There are two independently deployed Workers. Do not confuse the frontend with
 the podcast-generation Workflows.
 
 1. Web Worker (`wrangler.jsonc`)
-   - Next.js 15 / React 19 App Router, built by OpenNext for Cloudflare.
+   - Next.js 16 / React 19 App Router, built by OpenNext for Cloudflare.
    - Wrangler entry: `worker.js`, which wraps the generated
      `.open-next/worker.js` to enforce response-aware cache headers.
    - Serves the website, article pages, RSS, sitemap, agent discovery, and API
@@ -44,7 +44,8 @@ compatible across both Workers or be deployed in a deliberate order.
 - `app/`: Next.js routes and pages.
 - `components/`: client and server UI components; `components/ui/` is generated
   or vendored shadcn-style code and is excluded from linting.
-- `lib/content.ts`: shared KV-to-article reads and Markdown rendering.
+- `lib/content.ts`: shared KV-to-article reads.
+- `lib/markdown.ts`: server-side Markdown rendering (`markdown-it`, `html: false`, sanitized links).
 - `lib/web-cache-policy.ts`: browser/Edge/RSC cache policy and response guard.
 - `worker.js`: outer Web Worker entry; preserve its RSC `private, no-store`
   boundary when changing OpenNext integration.
@@ -91,7 +92,7 @@ compatible across both Workers or be deployed in a deliberate order.
 - The audio child instance ID is derived from the parent script instance ID, so
   retrying the trigger step cannot create a second audio Workflow.
 - Final audio object key:
-  `{YYYY}/{MM}/{DD}/{env}/{variant}-{YYYY-MM-DD}.mp3`.
+  `{YYYY}/{MM}/{DD}/{env}/{variant}-{YYYY-MM-DD}.mp3` (forced reruns write a versioned object `{YYYY}/{MM}/{DD}/{env}/{variant}-{YYYY-MM-DD}-{timestamp}.mp3`). Note: Gemini TTS emits PCM WAV bytes (`contentType: 'audio/wav'`) under this historical `.mp3` key path.
 - Final audio assembly uses 5 MiB R2 multipart parts. Non-final parts stay the
   same size; Gemini/WAV batches contribute PCM bytes after their 44-byte source
   headers and the final object receives one newly calculated WAV header.

@@ -171,12 +171,25 @@ function sanitizeLenientJson(input: string): string {
     else {
       if (ch === '"') {
         inString = true
+        result += ch
       }
-      result += ch
+      else if (ch === ',') {
+        let lookahead = i + 1
+        while (lookahead < input.length && /\s/.test(input[lookahead])) {
+          lookahead += 1
+        }
+        if (input[lookahead] === '}' || input[lookahead] === ']') {
+          continue
+        }
+        result += ch
+      }
+      else {
+        result += ch
+      }
     }
   }
 
-  return result.replace(/,\s*([}\]])/g, '$1')
+  return result
 }
 
 function tryParseStructuredJson(candidate: string): unknown | null {
@@ -544,4 +557,63 @@ export function parseStorySummaries(text: string, expectedTitles: readonly strin
  */
 export function parseStoryDossiers(text: string, expectedTitles: readonly string[]): string[] {
   return parseTaggedStoryBlocks(text, 'story-dossier', expectedTitles)
+}
+
+/**
+ * Extracts Evidence Dossier blocks keyed by their `id` attribute when present,
+ * preventing cross-contamination if the LLM omits or reorders a story.
+ */
+export function parseStoryDossiersById(
+  text: string,
+  expectedItems: readonly { id: string, title: string }[],
+): Map<string, string> {
+  const result = new Map<string, string>()
+  const trimmed = text.trim()
+  if (!trimmed || expectedItems.length === 0) {
+    return result
+  }
+
+  const closedRegex = /<story-dossier(?:\s([^>]*))?>([\s\S]*?)<\/story-dossier>/gi
+  let matchCount = 0
+  let attributedCount = 0
+  const expectedIds = new Set(expectedItems.map(item => item.id))
+
+  for (const match of trimmed.matchAll(closedRegex)) {
+    matchCount += 1
+    const attrs = match[1] || ''
+    const content = (match[2] || '').trim()
+    if (!content) {
+      continue
+    }
+    const idMatch = attrs.match(/\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i)
+    const id = (idMatch?.[1] || idMatch?.[2] || idMatch?.[3] || '').trim()
+    if (id && expectedIds.has(id)) {
+      attributedCount += 1
+      result.set(id, content)
+    }
+  }
+
+  // Only fall back to positional matching when tags lacked matching IDs AND count matches 1:1.
+  if (attributedCount === 0 && matchCount === 0) {
+    const blocks = parseStoryDossiers(trimmed, expectedItems.map(item => item.title))
+    if (blocks.length === expectedItems.length) {
+      expectedItems.forEach((item, index) => {
+        if (blocks[index]) {
+          result.set(item.id, blocks[index])
+        }
+      })
+    }
+  }
+  else if (attributedCount === 0 && matchCount === expectedItems.length) {
+    const blocks = parseStoryDossiers(trimmed, expectedItems.map(item => item.title))
+    if (blocks.length === expectedItems.length) {
+      expectedItems.forEach((item, index) => {
+        if (blocks[index]) {
+          result.set(item.id, blocks[index])
+        }
+      })
+    }
+  }
+
+  return result
 }

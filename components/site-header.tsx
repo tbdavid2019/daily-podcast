@@ -16,9 +16,10 @@ import { isEnglishPath } from '@/lib/playback-share'
 
 interface SiteHeaderProps {
   installButton?: React.ReactNode
+  bgToggle?: React.ReactNode
 }
 
-export function SiteHeader({ installButton }: SiteHeaderProps = {}) {
+export function SiteHeader({ installButton, bgToggle }: SiteHeaderProps = {}) {
   const pathname = usePathname()
   const isEn = isEnglishPath(pathname)
 
@@ -34,19 +35,25 @@ export function SiteHeader({ installButton }: SiteHeaderProps = {}) {
 
   return (
     <header className="max-w-3xl mx-auto p-6 sm:p-8 glass rounded-2xl mb-6">
-      <div className="flex items-center justify-start flex-wrap gap-2">
-        <Link href={homeHref} title={isEn ? 'Home' : '首頁'} className="hover:opacity-85 transition-opacity">
-          <h1 className="text-3xl font-black tracking-tight text-zinc-900 drop-shadow-sm">{title}</h1>
-        </Link>
-        <a
-          href={rssHref}
-          className="text-pantone-tangerine hover:text-[#EA580C] transition-all hover:scale-110 ml-2 p-1 rounded-lg hover:bg-orange-50"
-          title={rssTitle}
-        >
-          <Rss className="w-7 h-7 font-bold" />
-        </a>
-        {installButton ?? <PwaInstallButton />}
-        <LangToggle />
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center flex-wrap gap-2">
+          <Link href={homeHref} title={isEn ? 'Home' : '首頁'} className="hover:opacity-85 transition-opacity">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-zinc-900 drop-shadow-sm">{title}</h1>
+          </Link>
+          <a
+            href={rssHref}
+            aria-label={rssTitle}
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] text-pantone-tangerine hover:text-[#C2410C] transition-colors rounded-lg hover:bg-orange-50"
+            title={rssTitle}
+          >
+            <Rss className="w-6 h-6" aria-hidden="true" />
+          </a>
+        </div>
+        <div className="flex items-center gap-2">
+          {installButton ?? <PwaInstallButton />}
+          <LangToggle />
+          {bgToggle}
+        </div>
       </div>
       <p className="text-base sm:text-lg text-zinc-700 mt-4 leading-relaxed max-w-2xl font-medium">{description}</p>
     </header>

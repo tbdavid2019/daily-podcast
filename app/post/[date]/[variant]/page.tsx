@@ -3,7 +3,7 @@ import type { ArticleTab } from '@/lib/playback-share'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { notFound } from 'next/navigation'
 import { ArticleCard } from '@/components/article-card'
-import { podcastTitle } from '@/config'
+import { podcastTitle, podcastTitleEn } from '@/config'
 import { getRequestArticleByDate } from '@/lib/content'
 import { getBaseUrl } from '@/lib/discovery'
 import { withRenderedBlogHtml } from '@/lib/markdown'
@@ -60,7 +60,11 @@ export async function generateMetadata({ params, searchParams }: PostVariantPage
   const baseUrl = getBaseUrl()
   const url = isDirectTabRoute
     ? `${baseUrl}/post/${post.date}/${selectedTab}`
-    : `${baseUrl}/post/${post.date}/${episodeVariant}`
+    : episodeVariant === 'hacker-news'
+      ? `${baseUrl}/post/${post.date}`
+      : `${baseUrl}/post/${post.date}/${episodeVariant}`
+  const parsedDate = new Date(post.date)
+  const publishedTime = Number.isNaN(parsedDate.getTime()) ? undefined : parsedDate.toISOString()
 
   return {
     title,
@@ -73,8 +77,8 @@ export async function generateMetadata({ params, searchParams }: PostVariantPage
       description,
       url,
       type: 'article',
-      publishedTime: new Date(post.date).toISOString(),
-      authors: [podcastTitle],
+      ...(publishedTime ? { publishedTime } : {}),
+      authors: [isEn ? podcastTitleEn : podcastTitle],
     },
     twitter: {
       card: 'summary_large_image',

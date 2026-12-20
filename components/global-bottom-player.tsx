@@ -76,9 +76,15 @@ function VolumeControl({ dict }: { dict: typeof dictionaries.zh | typeof diction
     if (!isDragging) {
       return
     }
-    const handleGlobalPointerUp = () => setIsDragging(false)
-    window.addEventListener('pointerup', handleGlobalPointerUp)
-    return () => window.removeEventListener('pointerup', handleGlobalPointerUp)
+    const clearDragging = () => setIsDragging(false)
+    window.addEventListener('pointerup', clearDragging)
+    window.addEventListener('pointercancel', clearDragging)
+    window.addEventListener('blur', clearDragging)
+    return () => {
+      window.removeEventListener('pointerup', clearDragging)
+      window.removeEventListener('pointercancel', clearDragging)
+      window.removeEventListener('blur', clearDragging)
+    }
   }, [isDragging])
 
   const isOpen = isHovered || isDragging || isFocused
@@ -110,17 +116,14 @@ function VolumeControl({ dict }: { dict: typeof dictionaries.zh | typeof diction
           step={1}
           onValueChange={([val]) => setVolume(val / 100)}
           onPointerDown={() => setIsDragging(true)}
-          className="relative flex w-full touch-none select-none items-center cursor-pointer py-1.5"
-          aria-label={dict.volume}
-          aria-valuenow={Math.round(effectiveVolume * 100)}
-          aria-valuemin={0}
-          aria-valuemax={100}
+          onLostPointerCapture={() => setIsDragging(false)}
+          className="relative flex w-full touch-none select-none items-center cursor-pointer py-2"
         >
           <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700">
             <SliderPrimitive.Range className="absolute h-full bg-pantone-blue rounded-full" />
           </SliderPrimitive.Track>
           <SliderPrimitive.Thumb
-            className="block size-3.5 rounded-full border-2 border-pantone-blue bg-white shadow-xs transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pantone-blue"
+            className="block size-4 rounded-full border-2 border-pantone-blue bg-white shadow-xs relative before:absolute before:-inset-3 before:content-[''] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pantone-blue"
             aria-label={dict.volume}
           />
         </SliderPrimitive.Root>
@@ -176,21 +179,59 @@ export function GlobalBottomPlayer() {
   const [hasCopied, setHasCopied] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
   const speedMenuRef = useRef<HTMLDivElement>(null)
+  const speedTriggerRef = useRef<HTMLButtonElement>(null)
 
   const isEn = currentEpisode?.variant === 'en'
   const dict = isEn ? dictionaries.en : dictionaries.zh
 
-  // Close speed menu when clicking outside
+  // Close speed menu on outside click, Escape, and support arrow-key navigation
   useEffect(() => {
+    if (!speedMenuOpen) {
+      return
+    }
     const handleClickOutside = (event: MouseEvent) => {
       if (speedMenuRef.current && !speedMenuRef.current.contains(event.target as Node)) {
         setSpeedMenuOpen(false)
       }
     }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setSpeedMenuOpen(false)
+        speedTriggerRef.current?.focus()
+        return
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        const items = Array.from(
+          speedMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
+        )
+        if (items.length === 0) {
+          return
+        }
+        event.preventDefault()
+        const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
+        let nextIndex = 0
+        if (event.key === 'Home') {
+          nextIndex = 0
+        }
+        else if (event.key === 'End') {
+          nextIndex = items.length - 1
+        }
+        else if (event.key === 'ArrowDown') {
+          nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length
+        }
+        else {
+          nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1
+        }
+        items[nextIndex]?.focus()
+      }
+    }
 
-    if (speedMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
     }
   }, [speedMenuOpen])
 
@@ -227,14 +268,19 @@ export function GlobalBottomPlayer() {
 
   return (
     <aside
-      aria-label="全域播放器"
+      aria-label={isEn ? 'Global audio player' : '全域播放器'}
       className="fixed bottom-0 inset-x-0 z-50 transition-all duration-300 ease-out animate-in slide-in-from-bottom-6"
     >
       <div className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xl border-t border-zinc-200/80 dark:border-zinc-800 shadow-[0_-10px_35px_-5px_rgba(0,0,0,0.1)] px-3 py-2 sm:px-6 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="max-w-4xl mx-auto flex flex-col gap-2">
+          {hasError && (
+            <div className="sm:hidden text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 text-center" role="alert">
+              {dict.audioNotReady}
+            </div>
+          )}
           {/* Progress Slider (Scrubber) */}
           <div className="flex items-center gap-3 w-full">
-            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 tabular-nums min-w-[36px] text-right select-none">
+            <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums min-w-[36px] text-right select-none">
               {formatPlaybackTimestamp(currentTime)}
             </span>
             <div className="flex-1 relative group py-1">
@@ -244,10 +290,10 @@ export function GlobalBottomPlayer() {
                 step={1}
                 onValueChange={([val]) => seek(val)}
                 className="cursor-pointer"
-                aria-label="播放進度"
+                thumbAriaLabel={isEn ? 'Playback progress' : '播放進度'}
               />
             </div>
-            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 tabular-nums min-w-[36px] select-none">
+            <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums min-w-[36px] select-none">
               {formatPlaybackTimestamp(duration)}
             </span>
           </div>
@@ -287,10 +333,10 @@ export function GlobalBottomPlayer() {
                 >
                   {currentEpisode.title}
                 </Link>
-                <div className="flex items-center gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                <div className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
                   <span className="tabular-nums">{currentEpisode.date}</span>
                   {hasError && (
-                    <span className="text-amber-600 font-medium">{dict.audioNotReady}</span>
+                    <span className="text-amber-800 dark:text-amber-400 font-medium">{dict.audioNotReady}</span>
                   )}
                 </div>
               </div>
@@ -350,6 +396,7 @@ export function GlobalBottomPlayer() {
               {/* Speed Popover Trigger */}
               <div className="relative" ref={speedMenuRef}>
                 <button
+                  ref={speedTriggerRef}
                   type="button"
                   onClick={() => setSpeedMenuOpen(prev => !prev)}
                   aria-expanded={speedMenuOpen}
@@ -364,7 +411,7 @@ export function GlobalBottomPlayer() {
                   title={isSlowPractice ? `${playbackRate}x (${dict.listeningPractice})` : `${playbackRate}x`}
                 >
                   {isSlowPractice && (
-                    <Headphones className="size-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                    <Headphones className="size-3 text-amber-800 dark:text-amber-400" aria-hidden="true" />
                   )}
                   <span className="tabular-nums">
                     {playbackRate}
@@ -386,8 +433,8 @@ export function GlobalBottomPlayer() {
                     className="absolute right-0 bottom-full mb-3 w-56 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150"
                   >
                     {/* Slow listening practice section */}
-                    <div className="px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 bg-amber-50/60 dark:bg-amber-950/40 rounded-lg mb-1">
-                      <Headphones className="size-3.5" />
+                    <div className="px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5 bg-amber-50/80 dark:bg-amber-950/40 rounded-lg mb-1">
+                      <Headphones className="size-3.5" aria-hidden="true" />
                       <span>{isEn ? 'Listening Practice' : '英聽訓練專用慢速'}</span>
                     </div>
 
@@ -400,11 +447,12 @@ export function GlobalBottomPlayer() {
                           onClick={() => {
                             setPlaybackRate(rate)
                             setSpeedMenuOpen(false)
+                            speedTriggerRef.current?.focus()
                           }}
                           className={cn(
                             'w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors min-h-[44px]',
                             playbackRate === rate
-                              ? 'bg-amber-500 text-white'
+                              ? 'bg-amber-700 text-white'
                               : 'text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800',
                           )}
                         >
@@ -427,7 +475,7 @@ export function GlobalBottomPlayer() {
                     </div>
 
                     {/* Standard & Fast speeds */}
-                    <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 mt-2 mb-0.5">
+                    <div className="px-2.5 py-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 mt-2 mb-0.5">
                       {isEn ? 'Standard & Fast' : '常規與倍速'}
                     </div>
 
@@ -503,15 +551,15 @@ export function GlobalBottomPlayer() {
                 )}
               </div>
 
-              {/* Close Button (Desktop/Tablet only; hidden on mobile for clean breathing room) */}
+              {/* Close Button (Visible on both mobile and desktop so listeners can always dismiss the bar) */}
               <button
                 type="button"
                 onClick={closePlayer}
                 aria-label={dict.closePlayer}
                 title={dict.closePlayer}
-                className="hidden sm:inline-flex items-center justify-center size-10 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all touch-manipulation min-w-[44px] min-h-[44px]"
+                className="inline-flex items-center justify-center size-10 rounded-full text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors touch-manipulation min-w-[44px] min-h-[44px]"
               >
-                <X className="size-4.5" />
+                <X className="size-4.5" aria-hidden="true" />
               </button>
             </div>
           </div>

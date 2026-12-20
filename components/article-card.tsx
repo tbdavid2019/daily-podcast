@@ -1,7 +1,7 @@
 'use client'
 
 import type { ArticleTab } from '@/lib/playback-share'
-import { Check, Pause, Play, Share2 } from 'lucide-react'
+import { AlertTriangle, Check, Pause, Play, Share2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
@@ -58,6 +58,7 @@ export function ArticleCard({
   const defaultTab: ArticleTab = initialTab && isValidArticleTab(initialTab) ? initialTab : 'summary'
   const [shareMessage, setShareMessage] = useState('')
   const [hasCopied, setHasCopied] = useState(false)
+  const [shareFailed, setShareFailed] = useState(false)
 
   const subscribeArticleTab = useCallback((onStoreChange: () => void) => {
     if (typeof window === 'undefined') {
@@ -229,6 +230,7 @@ export function ArticleCard({
       // Delegates to shared copyTextToClipboard (uses navigator.clipboard?.writeText with fallback)
       await copyTextToClipboard(url)
       setHasCopied(true)
+      setShareFailed(false)
       setShareMessage(dict.linkCopied)
       setTimeout(() => {
         setHasCopied(false)
@@ -236,13 +238,23 @@ export function ArticleCard({
       }, 2500)
     }
     catch {
+      setShareFailed(true)
       setShareMessage(dict.shareError)
-      setTimeout(setShareMessage, 2500, '')
+      setTimeout(() => {
+        setShareFailed(false)
+        setShareMessage('')
+      }, 2500)
     }
   }
 
   const stickyHeader = (
-    <div className={`sticky top-0 z-30 bg-white/95 backdrop-blur-xl ${showFooter ? 'border-b border-zinc-200/80 rounded-t-2xl shadow-xs' : 'rounded-2xl'}`}>
+    <div className={cn(
+      'bg-white/95',
+      showFooter
+        ? 'sticky top-0 z-30 backdrop-blur-xl border-b border-zinc-200/80 rounded-t-2xl shadow-xs'
+        : 'rounded-2xl',
+    )}
+    >
       <CardHeader className="pb-2">
         <CardTitle>
           <div className="flex flex-wrap items-center justify-between gap-2.5 mb-1.5">
@@ -308,10 +320,10 @@ export function ArticleCard({
         {/* Center: TabsList (when showFooter is true) */}
         {showFooter && (
           <div className="flex-1 flex justify-center min-w-0">
-            <TabsList className="bg-zinc-100/80 p-0.5 sm:p-1 border border-zinc-200/60 rounded-xl">
-              <TabsTrigger value="summary" className="font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg data-[state=active]:bg-pantone-blue data-[state=active]:text-white data-[state=active]:shadow-xs">{dict.tabs.summary}</TabsTrigger>
-              <TabsTrigger value="podcast" className="font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg data-[state=active]:bg-pantone-blue data-[state=active]:text-white data-[state=active]:shadow-xs">{dict.tabs.podcast}</TabsTrigger>
-              <TabsTrigger value="references" className="font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg data-[state=active]:bg-pantone-blue data-[state=active]:text-white data-[state=active]:shadow-xs">{dict.tabs.references}</TabsTrigger>
+            <TabsList className="bg-zinc-100/80 p-0.5 sm:p-1 border border-zinc-200/60 rounded-xl h-auto">
+              <TabsTrigger value="summary" className="font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[36px] rounded-lg data-[state=active]:bg-pantone-blue data-[state=active]:text-white data-[state=active]:shadow-xs">{dict.tabs.summary}</TabsTrigger>
+              <TabsTrigger value="podcast" className="font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[36px] rounded-lg data-[state=active]:bg-pantone-blue data-[state=active]:text-white data-[state=active]:shadow-xs">{dict.tabs.podcast}</TabsTrigger>
+              <TabsTrigger value="references" className="font-semibold text-xs sm:text-sm px-2.5 sm:px-3 py-2 min-h-[36px] rounded-lg data-[state=active]:bg-pantone-blue data-[state=active]:text-white data-[state=active]:shadow-xs">{dict.tabs.references}</TabsTrigger>
             </TabsList>
           </div>
         )}
@@ -319,15 +331,21 @@ export function ArticleCard({
         {/* Right: Share Button & Status */}
         <div className="shrink-0 flex items-center gap-2">
           {shareMessage && (
-            <span className="hidden sm:inline text-xs text-emerald-600 dark:text-emerald-400 font-medium animate-in fade-in" aria-live="polite">
+            <span
+              className={cn(
+                'sr-only sm:not-sr-only text-xs font-medium animate-in fade-in',
+                shareFailed ? 'text-red-700 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400',
+              )}
+              role="status"
+              aria-live="polite"
+            >
               {shareMessage}
             </span>
           )}
           {isCurrentEpisode && hasError && (
-            <span className="text-xs text-amber-600 font-medium">
-              ⚠️
-              {' '}
-              {dict.audioNotReady}
+            <span className="inline-flex items-center gap-1 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-medium">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{dict.audioNotReady}</span>
             </span>
           )}
           <button
@@ -399,7 +417,7 @@ export function ArticleCard({
                         <div key={`${story.id}-${story.source}`} className="flex items-center gap-3 py-2 px-3 rounded-lg hover:bg-white/60 transition-colors group/item border border-transparent hover:border-zinc-200/60">
                           <Link
                             href={storyHref}
-                            className="text-md text-zinc-800 hover:text-pantone-blue transition-colors line-clamp-1 flex-1 font-semibold"
+                            className="text-base text-zinc-800 hover:text-pantone-blue transition-colors line-clamp-2 flex-1 font-semibold"
                             title={story.title}
                             rel="nofollow noopener noreferrer"
                             target="_blank"
@@ -429,7 +447,7 @@ export function ArticleCard({
                     date={article.date}
                     title={article.title}
                     variant={article.variant}
-                    published={new Date(article.date).toISOString()}
+                    published={Number.isNaN(new Date(article.date).getTime()) ? undefined : new Date(article.date).toISOString()}
                     showHeader
                   />
                 </div>

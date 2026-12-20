@@ -93,27 +93,32 @@ export function createGeminiTtsConfigs(env: object): GeminiTtsConfig[] {
       model: defaultModel,
       ...(primaryBaseUrl ? { baseUrl: primaryBaseUrl } : {}),
     })
-    seenConfigs.add(`${primaryApiKey}::${primaryBaseUrl}`)
+    seenConfigs.add(`${primaryApiKey}::${primaryBaseUrl}::${defaultModel}`)
   }
+
+  const usedIds = new Set<string>(configs.map(config => config.id))
 
   // Fallback single key
   const rawFallbackSingleBaseUrl = firstString(env, ['GEMINI_TTS_FALLBACK_BASE_URL'])
   const fallbackSingleBaseUrl = rawFallbackSingleBaseUrl
     ? normalizeBaseUrl(rawFallbackSingleBaseUrl)
     : primaryBaseUrl
+  const fallbackSingleModel = firstString(env, ['GEMINI_TTS_FALLBACK_MODEL']) || defaultModel
   const fallbackSingleKey = firstString(env, [
     'GEMINI_TTS_FALLBACK_API_KEY',
     'GEMINI_TTS_FALLBACK_API_SECRET',
     'GEMINI_TTS_FALLBACK_KEY',
   ]) || (fallbackSingleBaseUrl && fallbackSingleBaseUrl !== primaryBaseUrl ? primaryApiKey : '')
-  if (fallbackSingleKey && !seenConfigs.has(`${fallbackSingleKey}::${fallbackSingleBaseUrl}`)) {
+  const fallbackSingleDedupeKey = `${fallbackSingleKey}::${fallbackSingleBaseUrl}::${fallbackSingleModel}`
+  if (fallbackSingleKey && !seenConfigs.has(fallbackSingleDedupeKey)) {
     configs.push({
       id: 'fallback-1',
       apiKey: fallbackSingleKey,
-      model: firstString(env, ['GEMINI_TTS_FALLBACK_MODEL']) || defaultModel,
+      model: fallbackSingleModel,
       ...(fallbackSingleBaseUrl ? { baseUrl: fallbackSingleBaseUrl } : {}),
     })
-    seenConfigs.add(`${fallbackSingleKey}::${fallbackSingleBaseUrl}`)
+    seenConfigs.add(fallbackSingleDedupeKey)
+    usedIds.add('fallback-1')
   }
 
   // Numbered slots: GEMINI_TTS_FALLBACK_1_API_KEY .. GEMINI_TTS_FALLBACK_5_API_KEY
@@ -121,22 +126,26 @@ export function createGeminiTtsConfigs(env: object): GeminiTtsConfig[] {
     const prefix = `GEMINI_TTS_FALLBACK_${index}`
     const rawSlotBaseUrl = firstString(env, [`${prefix}_BASE_URL`])
     const slotBaseUrl = rawSlotBaseUrl ? normalizeBaseUrl(rawSlotBaseUrl) : primaryBaseUrl
+    const slotModel = firstString(env, [`${prefix}_MODEL`]) || defaultModel
     const apiKey = firstString(env, [
       `${prefix}_API_KEY`,
       `${prefix}_API_SECRET`,
       `${prefix}_KEY`,
     ]) || (slotBaseUrl && slotBaseUrl !== primaryBaseUrl ? primaryApiKey : '')
-    const dedupeKey = `${apiKey}::${slotBaseUrl}`
+    const dedupeKey = `${apiKey}::${slotBaseUrl}::${slotModel}`
     if (!apiKey || seenConfigs.has(dedupeKey)) {
       continue
     }
+    const baseId = `fallback-${index}`
+    const id = usedIds.has(baseId) ? `fallback-slot-${index}` : baseId
     configs.push({
-      id: `fallback-${index}`,
+      id,
       apiKey,
-      model: firstString(env, [`${prefix}_MODEL`]) || defaultModel,
+      model: slotModel,
       ...(slotBaseUrl ? { baseUrl: slotBaseUrl } : {}),
     })
     seenConfigs.add(dedupeKey)
+    usedIds.add(id)
   }
 
   return configs
@@ -207,21 +216,33 @@ export async function callSingleGeminiTts(
   }
 
   const data = await res.json() as Record<string, any>
-  const base64Audio = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data
+  const parts = data?.candidates?.[0]?.content?.parts
+  const audioPart = Array.isArray(parts)
+    ? parts.find((part: any) => typeof part?.inlineData?.data === 'string' && part.inlineData.data.length > 0)
+    : undefined
+  const base64Audio = audioPart?.inlineData?.data as string | undefined
 
   if (!base64Audio) {
     throw new Error('Gemini TTS response missing audio data')
   }
 
-  const bytes = new Uint8Array(Buffer.from(base64Audio, 'base64'))
+  const rawBuffer = Buffer.from(base64Audio, 'base64')
+  const rawBytes = new Uint8Array(rawBuffer.buffer, rawBuffer.byteOffset, rawBuffer.byteLength)
+  const hasRiffHeader = rawBytes.byteLength >= 44
+    && rawBytes[0] === 0x52 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x46
+    && rawBytes[8] === 0x57 && rawBytes[9] === 0x41 && rawBytes[10] === 0x56 && rawBytes[11] === 0x45
+  const pcmSlice = hasRiffHeader ? rawBytes.subarray(44) : rawBytes
+  const evenLength = pcmSlice.byteLength - (pcmSlice.byteLength % 2)
+  const pcmBytes = evenLength === pcmSlice.byteLength ? pcmSlice : pcmSlice.subarray(0, evenLength)
 
-  const wavBuffer = pcmToWav(bytes, 24000, 1, 16)
+  const wavBuffer = pcmToWav(pcmBytes, 24000, 1, 16)
   return new Blob([wavBuffer], { type: 'audio/wav' })
 }
 
 export interface GeminiTtsRunnerOptions extends GeminiTtsRequestOptions {
   maxRetriesPerKey?: number
   sleepFn?: (ms: number) => Promise<void>
+  trippedConfigIds?: Set<string>
 }
 
 const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -263,7 +284,7 @@ export async function geminiTTS(
 
   for (const config of configs) {
     const configBaseUrl = (config.baseUrl || DEFAULT_GEMINI_TTS_BASE_URL).replace(/\/+$/, '')
-    if (blockedBaseUrls.has(configBaseUrl)) {
+    if (blockedBaseUrls.has(configBaseUrl) || options.trippedConfigIds?.has(config.id)) {
       continue
     }
 
@@ -305,9 +326,15 @@ export async function geminiTTS(
           break
         }
 
-        // If it's an auth error (401/403), failover to next key immediately
+        // If it's an auth error (401/403), failover to next key immediately and trip it for this invocation
         if (isAuthError) {
+          options.trippedConfigIds?.add(config.id)
           break
+        }
+
+        // Trip exhausted rate-limit keys for subsequent segments in the same invocation
+        if (statusCode === 429) {
+          options.trippedConfigIds?.add(config.id)
         }
 
         // If it's a 400 bad request, fail immediately
@@ -327,6 +354,22 @@ export async function geminiTTS(
   throw lastError
 }
 
+function resolveEdgeTtsRate(audioSpeed?: string): string {
+  const raw = audioSpeed?.trim()
+  if (!raw) {
+    return '+10%'
+  }
+  if (/^[+-]?\d+(?:\.\d+)?%$/.test(raw)) {
+    return raw.startsWith('+') || raw.startsWith('-') ? raw : `+${raw}`
+  }
+  const multiplier = Number(raw)
+  if (Number.isFinite(multiplier) && multiplier > 0) {
+    const percentDelta = Math.round((multiplier - 1) * 100)
+    return percentDelta >= 0 ? `+${percentDelta}%` : `${percentDelta}%`
+  }
+  return '+10%'
+}
+
 async function edgeTTS(text: string, gender: string, env: Env, isEnglish = false) {
   const defaultMaleVoice = isEnglish ? 'en-US-GuyNeural' : 'zh-TW-YunJheNeural'
   const defaultFemaleVoice = isEnglish ? 'en-US-JennyNeural' : 'zh-TW-HsiaoChenNeural'
@@ -339,13 +382,26 @@ async function edgeTTS(text: string, gender: string, env: Env, isEnglish = false
       ? (env.WOMAN_VOICE_ID || defaultFemaleVoice)
       : defaultCustomVoice
 
-  const { audio } = await synthesize({
-    text,
-    language: defaultLang,
-    voice,
-    rate: env.AUDIO_SPEED || '10%',
-  })
-  return audio
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  try {
+    const { audio } = await Promise.race([
+      synthesize({
+        text,
+        language: defaultLang,
+        voice,
+        rate: resolveEdgeTtsRate(env.AUDIO_SPEED),
+      }),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('Edge TTS request timed out')), DEFAULT_GEMINI_TTS_TIMEOUT_MS)
+      }),
+    ])
+    return audio
+  }
+  finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId)
+    }
+  }
 }
 
 async function minimaxTTS(text: string, gender: string, env: Env, isEnglish = false) {
@@ -389,13 +445,15 @@ async function minimaxTTS(text: string, gender: string, env: Env, isEnglish = fa
       },
       language_boost: isEnglish ? 'English' : 'Chinese',
     }),
+    signal: AbortSignal.timeout(DEFAULT_GEMINI_TTS_TIMEOUT_MS),
   })
 
   if (res.ok) {
     const result: { data: { audio: string }, base_resp: { status_msg: string } } = await res.json()
     if (result?.data?.audio) {
       const buffer = Buffer.from(result.data.audio, 'hex')
-      return new Blob([buffer.buffer], { type: 'audio/mpeg' })
+      const bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+      return new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' })
     }
     throw new Error(`Failed to fetch audio: ${result?.base_resp?.status_msg}`)
   }
@@ -447,6 +505,7 @@ async function openaiTTS(text: string, gender: string, env: Env, isEnglish = fal
 
 export interface SynthesizeOptions {
   isEnglish?: boolean
+  trippedConfigIds?: Set<string>
 }
 
 export type ResolvedTtsProvider = 'gemini' | 'openai' | 'minimax' | 'edge'
@@ -472,5 +531,7 @@ export default async function (text: string, gender: string, env: Env, options?:
     return edgeTTS(text, gender, env, isEnglish)
   }
   // Default: Gemini TTS with multi-key failover (no inner retry loop; Workflow handles retries)
-  return geminiTTS(text, gender, env)
+  return geminiTTS(text, gender, env, {
+    ...(options?.trippedConfigIds ? { trippedConfigIds: options.trippedConfigIds } : {}),
+  })
 }

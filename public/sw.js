@@ -41,5 +41,12 @@ globalThis.addEventListener('fetch', (event) => {
   if (request.mode !== 'navigate')
     return
 
-  event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_PAGE)))
+  event.respondWith(
+    fetch(request).catch(async () => {
+      const cached = await caches.match(OFFLINE_PAGE)
+      return cached || new Response(OFFLINE_HTML, {
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    }),
+  )
 })

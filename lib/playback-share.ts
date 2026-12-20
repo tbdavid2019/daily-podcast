@@ -126,9 +126,10 @@ export function getPlaybackStartFromHash(hash: string) {
 }
 
 export function applyPlaybackStart(media: PlaybackMedia, start: number) {
-  media.currentTime = Number.isFinite(media.duration)
-    ? Math.min(start, Math.max(0, media.duration))
-    : start
+  const safeStart = Math.max(0, Number.isFinite(start) ? start : 0)
+  media.currentTime = Number.isFinite(media.duration) && media.duration > 0
+    ? Math.min(safeStart, media.duration)
+    : safeStart
 }
 
 export function formatPlaybackTimestamp(currentTime: number) {
@@ -192,8 +193,13 @@ export function sanitizeMarkdownLinkUrl(rawUrl?: string | null): { href: string,
 
 export async function copyTextToClipboard(text: string): Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text)
-    return
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+    catch {
+      // Fall through to legacy textarea copy when Clipboard API permission is denied
+    }
   }
 
   if (typeof document === 'undefined') {

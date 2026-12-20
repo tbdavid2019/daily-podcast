@@ -36,7 +36,8 @@ export function mapScriptToArticle(data: any, runEnv: string, variant: string = 
   // Construct audio path based on new workflow convention
   // Path: {yyyy}/{mm}/{dd}/{env}/{variant}-{date}.mp3
   // Note: The audio workflow uploads to: `${displayDate.replaceAll('-', '/')}/${runEnv}/${variant}-${displayDate}.mp3`
-  const audioPath = data.audio || `${data.displayDate.replace(/-/g, '/')}/${runEnv}/${variant}-${data.displayDate}.mp3`
+  const safeDisplayDate = typeof data.displayDate === 'string' ? data.displayDate : ''
+  const audioPath = data.audio || (safeDisplayDate ? `${safeDisplayDate.replace(/-/g, '/')}/${runEnv}/${variant}-${safeDisplayDate}.mp3` : '')
 
   // Format dialogue and normalize speakers based on variant
   const isEnglish = variant === 'en'

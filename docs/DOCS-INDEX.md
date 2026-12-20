@@ -122,7 +122,7 @@
 
 ### 🤖 Agent Discovery / SEO for Agents
 
-#### [CHANGELOG-Agent-Discovery-與-robots.txt.md](./CHANGELOG-Agent-Discovery-%E8%88%87-robots.txt.md) - Agent Discovery / robots 變更紀錄
+#### [CHANGELOG.md](../CHANGELOG.md) - Agent Discovery / robots 變更紀錄
 
 **適合對象**: 維護者、SEO/Agent Readiness 檢查者
 
@@ -191,13 +191,13 @@
 
 #### 🗓️ 排查 RSS 日期排序
 
-1. 參考 [CHANGELOG-RSS-排序修正.md](./CHANGELOG-RSS-排序修正.md)
+1. 參考 [CHANGELOG.md](../CHANGELOG.md) 與 [RSS-FIX-GUIDE.md](./RSS-FIX-GUIDE.md)
 2. 檢查 RSS item 的 `pubDate` 是否穩定
 3. 手動重新整理 Podcast App，確認排序結果
 
 #### 🎤 排查 TTS 或 Workflow 啟動問題
 
-1. 參考 [CHANGELOG-TTS-與-Workflow-修正.md](./CHANGELOG-TTS-與-Workflow-修正.md)
+1. 參考 [CHANGELOG.md](../CHANGELOG.md) 與 [CONFIG-GUIDE.md](./CONFIG-GUIDE.md)
 2. 檢查 `wrangler.jsonc` 中的模型名稱與 API Key
 3. 驗證 KV 鎖定機制與路由設定
 

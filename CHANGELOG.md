@@ -2,6 +2,34 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-20] Impeccable 前端品質稽核與 EGM 架構／安全／Free Plan 盤點修復
+
+- **安全性與 Credential 防護 (`workflow/llm.ts`、`worker/index.ts`、`worker/workflow-security.ts`)**：
+  - `createLlmConfigs()` 改以 `URL.hostname` 驗證 `generativelanguage.googleapis.com`，並防止 `LLM_FALLBACK_{n}_BASE_URL` 指向不同主機時靜默轉傳 `primaryApiKey`。
+  - `/script` 端點補上 `GET`/`HEAD` 方法限制、`WWW-Authenticate` 標頭與嚴格日曆日期驗證（`isValidCalendarDate`），並將 `TIMEZONE_OFFSET` 限縮於 `[-12, 14]`。
+  - `/workflow` 在建立或取得 Workflow 實例後若 `instance.status()` 暫時失敗，改回傳 `details: null` 而非 `503`，避免呼叫端誤判並以新 `Idempotency-Key` 重送付費任務。
+- **Workflow 可靠度與 Cloudflare Free Plan 預算隔離 (`workflow/utils.ts`、`workflow/script-parser.ts`、`workflow/tts.ts`、`workflow/audio.ts`、`workflow/decision.ts`、`workflow/index.ts`)**：
+  - `getContentFromReaderBatch()` 優先依正規化 URL 對應回傳內容，避免批次節點跳過或重排時錯配新聞內容。
+  - `parseStoryDossiersById()` 依 `<story-dossier id="...">` 屬性映射 Evidence Dossier，防止 LLM 漏寫單則時交叉污染共用 R2 檔案。
+  - `getAllStories()` 改以 lazy thunk 先跑 `hacker-news` 再並行其餘來源，確保同時對外連線不超過 6 條；`getContentFromReader()` 將 `clearTimeout` 移至 `finally` 涵蓋 `response.text()`；Reddit RSS 補上 15 秒 timeout。
+  - `minimaxTTS()` 修正 `new Blob([buffer.buffer])` 共享記憶體池洩漏風險並補上 timeout；`edgeTTS()` 支援將倍率型 `AUDIO_SPEED`（如 `1.3`）轉換為百分比格式（`+30%`）並加上 timeout。
+  - `geminiTTS()` 支援跳過同 invocation 內已觸發 `401/403/429` 的 config ID、處理回應中前置非音訊 part 與既有的 `RIFF` header，並修正單槽與編號槽 ID 衝突與 dedupeKey（納入 `model`）；`PodcastAudioWorkflow` 調整為每批次（≤5 段）即 `step.sleep` 切段。
+  - `workflow/decision.ts` 修正 `CLEF_ENABLED=false` 不再阻斷其他已設定的決策層；`sanitizeLenientJson()` 僅於字串外移除尾端逗號。
+  - `workflow/index.ts` 在來源抓取與決策之間補上 `step.sleep`，修正快取命中 log 比對錯誤、`todayTopics` 補齊 `source` 比對條件與回填註解數量。
+- **快取、RSS、靜態音訊與播放器狀態強化 (`lib/rss.ts`、`lib/web-cache-policy.ts`、`lib/playback-storage.ts`、`lib/playback-share.ts`、`app/static/[...path]/route.ts`、`public/sw.js`、`lib/utils.ts`、`components/audio-player-context.tsx`)**：
+  - `lib/rss.ts` 於 `NEXT_STATIC_HOST` 無效或空值時改用 `baseUrl`，且任一 R2 `head()` 發生錯誤時不套用 7 天長快取。
+  - `lib/web-cache-policy.ts` 對齊 `proxy.ts` 之 `Accept: text/markdown;q=0` 判斷；`app/static/[...path]/route.ts` 針對超出範圍的 Range 請求回傳 `416`。
+  - `lib/playback-storage.ts` 驗證 JSON 結構、改採 immutable clone 與上限 180 筆修剪；`lib/playback-share.ts` 在 Clipboard API 拒絕時改走 textarea fallback 並鉗位 `start >= 0`；`public/sw.js` 補上離線快取 miss 的 HTML fallback。
+  - `AudioPlayerProvider` 保留 `updateCurrentEpisode` 播放進度、於 `play()` 失敗時清除 `isLoading`、錯誤重試時重載音訊、移出 `setIsMuted` updater 內副作用、延遲未顯示時的 `audio.src` 設定，並補上 `MediaSession` `playbackState` 與 `setPositionState`。
+- **Impeccable 前端體驗、無障礙與雙語一致性修復 (`app/`、`components/`)**：
+  - 補齊 `app/not-found.tsx`、`app/error.tsx`、`app/global-error.tsx`、`app/loading.tsx` 與首頁空狀態；將 `/docs/api` 改以 `renderArticleMarkdownHtml()` 渲染於 `.glass` 卡片內。
+  - 修正 `SiteFooter` 被固定底部播放列遮擋（加入 `viewportFit: 'cover'` 與安全距離 `pb`）、統一行動版水平 `px-4` 邊距、將 `BgToggle` 移入 `SiteHeader` 解決與分享列重疊，並於行動版播放列開放關閉按鈕與錯誤提示。
+  - 修正多處 WCAG 對比度（`amber-700`/`amber-800`/`emerald-700`/`zinc-600`）、將 `aria-label` 正確傳遞至 Radix `SliderPrimitive.Thumb`、補齊 skip link／`<aside>` 地標／`BgToggle` 與 RSS 按鈕無障礙名稱、`VolumeControl` `pointercancel`/`blur` 清理、倍速選單 `Escape` 與方向鍵操作、`prefers-reduced-motion` 與瀏覽器表面（selection / caret / scrollbar / `:focus-visible`）樣式。
+  - 修正 `Comments` 以非 React 托管容器管理 `#garrul`、穩定 `canonicalUrl`、防護無效日期並加上載入失敗提示；`BingBackground` 加入 `sessionStorage` 快取、timeout、`onError` 回退、`alt=""` 並移除動態縮放上層的全螢幕 `backdrop-blur-sm`；`GoogleAd` 防止 Strict Mode 重複 push 並略過隱藏欄位。
+  - 補齊 `SyncTranscript`、`Pagination`、`BgToggle`、`GlobalBottomPlayer`、`SiteFooter` 的英文版文案一致性，修正 `ArticleCard` 分享錯誤紅字／`text-base`／Lucide `AlertTriangle` 與僅於內頁啟用 `sticky` header；修正 `/post/[date]` 與 `/post/[date]/[variant]` 的 canonical URL、英文版作者名稱與日期防護。
+- **文件與倉庫清理 (`AGENTS.md`、`docs/`、`reddit_test.json`)**：
+  - 修正 `AGENTS.md`、`docs/SECURITY.md`、`docs/soundon-integration.md` 等文件漂移並移除根目錄遺留的 `reddit_test.json`。
+
 ## [2026-12-14] 更新 Garrul 留言板後端位址
 
 - **更換留言嵌入端點 (`components/comments.tsx`、`tests/comments.test.ts`)**：

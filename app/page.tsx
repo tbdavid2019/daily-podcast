@@ -25,6 +25,23 @@ export default async function Home({ searchParams }: HomeProps) {
 
   return (
     <>
+      {posts.length === 0 && (
+        <div className="glass p-8 rounded-2xl text-center border border-zinc-200/80 shadow-md my-6">
+          <h2 className="text-xl font-bold text-zinc-900 mb-2">目前尚無已發布節目</h2>
+          <p className="text-sm text-zinc-600 max-w-md mx-auto leading-relaxed">
+            每日科技新聞 Podcast 正在整理中，您可以先訂閱 RSS Feed 或稍後重新整理頁面。
+          </p>
+          <div className="mt-5">
+            <a
+              href="/rss.xml"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold bg-orange-50 text-orange-800 border border-orange-200 hover:bg-orange-100 transition-colors"
+            >
+              訂閱繁體中文 RSS Feed
+            </a>
+          </div>
+        </div>
+      )}
+
       {posts.map((post, index) => (
         <React.Fragment key={post.date}>
           <ArticleCard

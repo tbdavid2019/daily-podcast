@@ -74,7 +74,7 @@ import {
   summarizeBlogPromptEn,
 } from './prompt'
 import { REDDIT_RSS_RATE_LIMIT_DELAY } from './reddit'
-import { parsePodcastScriptResponse, parseStoryDossiers } from './script-parser'
+import { parsePodcastScriptResponse, parseStoryDossiersById } from './script-parser'
 import { getAllStories, getContentFromReaderBatch, getHackerNewsStory } from './utils'
 
 interface Env extends CloudflareEnv {
@@ -422,6 +422,11 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
       return allStories as Story[]
     })
 
+    if (rawStories.length > 0) {
+      // Yield so upstream source fetching does not share the 50-subrequest budget with decision batches.
+      await step.sleep('pause before curate stories', breakTime)
+    }
+
     const stories = await step.do('curate stories with decision model', DECISION_STEP_CONFIG, async () => {
       if (isEnglish && !force) {
         return rawStories
@@ -553,15 +558,19 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
         }
 
         let storyRecord: { id: string, title: string, content: string, source?: Story['source'] } | null = null
+        let hitKey = cacheKey
         let cached = await kvGet(cacheKey)
         if (!cached && fallbackCacheKey) {
           cached = await kvGet(fallbackCacheKey)
+          if (cached) {
+            hitKey = fallbackCacheKey
+          }
         }
         if (cached) {
           try {
             storyRecord = parseStoryContentCheckpoint(JSON.parse(cached))
             if (storyRecord) {
-              console.info('use cached story content', { cacheKey: cached === fallbackCacheKey ? fallbackCacheKey : cacheKey })
+              console.info('use cached story content', { cacheKey: hitKey })
             }
           }
           catch (error) {
@@ -670,9 +679,12 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
           timeoutMs: llmTimeoutMs,
         }))
 
-        const parsedDossiers = parseStoryDossiers(text, missingItems.map(item => item.ref.title))
-        await Promise.all(missingItems.map(async ({ ref, rawContent }, index) => {
-          const dossier = parsedDossiers[index]?.trim() || `### ${ref.title}\n${rawContent.slice(0, 1200).trim()}`
+        const parsedDossiers = parseStoryDossiersById(
+          text,
+          missingItems.map(item => ({ id: item.ref.id, title: item.ref.title })),
+        )
+        await Promise.all(missingItems.map(async ({ ref, rawContent }) => {
+          const dossier = parsedDossiers.get(ref.id)?.trim() || `### ${ref.title}\n${rawContent.slice(0, 1200).trim()}`
           await this.env.HACKER_NEWS_R2.put(ref.dossierKey, dossier)
         }))
 
@@ -937,7 +949,7 @@ ${dossiersString}
           || summaryBlock.match(/\*\*Core Focus\*\*:\s*([^\n]+)/i)
           || summaryBlock.match(/\*\*核心焦點\*\*：([^\n]+)/)
         const coreFocus = coreFocusMatch ? coreFocusMatch[1].trim() : ''
-        const storyObj = stories.find(candidate => candidate.id === storyRef.id)
+        const storyObj = stories.find(candidate => candidate.id === storyRef.id && candidate.source === storyRef.source)
         const storyTitle = (storyObj?.sourceUrl && blogTitleMap.get(storyObj.sourceUrl))
           || (storyObj?.url && blogTitleMap.get(storyObj.url))
           || storyRef.title
@@ -976,7 +988,7 @@ ${dossiersString}
         : ''
       let workingCatalog = parseEpisodeCatalogIndex(existingCatalogRaw)
 
-      // Bounded progressive backfill in Workflow: reconcile up to 20 missing historical episodes per run
+      // Bounded progressive backfill in Workflow: reconcile up to 10 missing historical episodes per run
       // until all indexed dates are present, then mark `seeded: true` for 1-KV-read homepage rendering.
       if (!workingCatalog.seeded) {
         const presentDates = new Set(workingCatalog.entries.map(e => e.date))

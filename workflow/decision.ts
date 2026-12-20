@@ -306,10 +306,15 @@ export async function curateStoriesWithDecision(
   const scoredStories: Story[] = []
   const minThreshold = options.minScoreThreshold ?? DEFAULT_SCORE_THRESHOLD
 
-  if (env.CLEF_ENABLED === 'false') {
+  const otherTiersEnabled = (
+    (env.GEMINI_DECISION_ENABLED !== 'false' && Boolean(env.GEMINI_DECISION_API_KEY?.trim() || env.GEMINI_TTS_API_SECRET?.trim() || env.GEMINI_API_KEY?.trim()))
+    || (env.JEV_ENABLED !== 'false' && Boolean(env.JEV_API_KEY?.trim()))
+  )
+
+  if (env.CLEF_ENABLED === 'false' && !otherTiersEnabled) {
     // When decision scoring is disabled, still enforce dual-track source quotas and budget caps
     // instead of passing all ~57 raw candidates downstream.
-    console.info('[Decision] Clef is explicitly disabled via CLEF_ENABLED=false, applying quota caps only')
+    console.info('[Decision] Decision scoring is disabled (CLEF_ENABLED=false and no other tier configured), applying quota caps only')
     for (const story of candidateStories) {
       scoredStories.push({
         ...story,

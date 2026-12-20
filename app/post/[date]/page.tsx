@@ -32,7 +32,9 @@ export async function generateMetadata({ params, searchParams }: PostPageProps):
   const title = `${post.title}${tabSuffix}`
   const description = post.introContent || post.podcastContent?.slice(0, 200) || post.title
   const baseUrl = getBaseUrl()
-  const url = tab ? `${baseUrl}/post/${post.date}/${tab}` : `${baseUrl}/post/${post.date}`
+  const url = tab && tab !== 'summary' ? `${baseUrl}/post/${post.date}/${tab}` : `${baseUrl}/post/${post.date}`
+  const parsedDate = new Date(post.date)
+  const publishedTime = Number.isNaN(parsedDate.getTime()) ? undefined : parsedDate.toISOString()
 
   return {
     title,
@@ -45,7 +47,7 @@ export async function generateMetadata({ params, searchParams }: PostPageProps):
       description,
       url,
       type: 'article',
-      publishedTime: new Date(post.date).toISOString(),
+      ...(publishedTime ? { publishedTime } : {}),
       authors: [podcastTitle],
     },
     twitter: {

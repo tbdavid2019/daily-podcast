@@ -120,7 +120,17 @@ export async function GET(
       contentLength = Math.min(file.range.suffix, file.size)
       start = Math.max(0, file.size - file.range.suffix)
     }
-    const end = Math.max(start, start + contentLength - 1)
+    if (file.size === 0 || start >= file.size || contentLength <= 0) {
+      return new Response('Range Not Satisfiable', {
+        status: 416,
+        headers: {
+          'Content-Range': `bytes */${file.size}`,
+          'Accept-Ranges': 'bytes',
+          ...corsHeaders,
+        },
+      })
+    }
+    const end = Math.min(file.size - 1, start + contentLength - 1)
     const contentRange = `bytes ${start}-${end}/${file.size}`
 
     return new Response(file.body, {

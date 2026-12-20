@@ -6,6 +6,7 @@ import {
   createIdempotentWorkflowInstance,
   getCalendarDate,
   getScheduledVariant,
+  isValidCalendarDate,
   parseTimezoneOffset,
   parseWorkflowRequest,
   resolveOperationDate,
@@ -92,10 +93,21 @@ async function startWorkflow(
       id: instanceId,
       params: workflowParams,
     })
+    let statusDetails: unknown = null
+    try {
+      statusDetails = await instance.status()
+    }
+    catch (statusError) {
+      console.warn('Workflow instance created/retrieved but status lookup failed', {
+        id: instance.id,
+        phase: params.phase,
+        error: statusError,
+      })
+    }
     const instanceDetails = {
       id: instance.id,
       params: workflowParams,
-      details: await instance.status(),
+      details: statusDetails,
     }
 
     if (duplicateDetected) {
@@ -129,6 +141,19 @@ async function startWorkflow(
 
 export default {
   async getScript(request: Request, env: Env) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return jsonResponse(
+        {
+          error: {
+            code: 'METHOD_NOT_ALLOWED',
+            message: 'Only GET and HEAD are supported on /script',
+          },
+        },
+        405,
+        { Allow: 'GET, HEAD' },
+      )
+    }
+
     const auth = authenticateWorkflowRequest(request, env.API_SECRET_TOKEN)
     if (!auth.ok) {
       return jsonResponse(
@@ -139,6 +164,7 @@ export default {
           },
         },
         auth.status,
+        auth.status === 401 ? { 'WWW-Authenticate': 'Bearer realm="daily-podcast-workflow"' } : {},
       )
     }
 
@@ -146,7 +172,7 @@ export default {
     const today = url.searchParams.get('today')?.trim()
     const rawVariant = (url.searchParams.get('variant') || url.searchParams.get('type') || 'hacker-news').trim()
 
-    if (today && !/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+    if (today && !isValidCalendarDate(today)) {
       return jsonResponse(
         {
           error: {

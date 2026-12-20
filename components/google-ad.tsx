@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 interface GoogleAdProps {
   className?: string
@@ -10,6 +10,7 @@ interface GoogleAdProps {
   layoutKey?: string
   client?: string
   fullWidthResponsive?: boolean
+  minWidthMediaQuery?: string
 }
 
 declare global {
@@ -26,19 +27,33 @@ export function GoogleAd({
   layoutKey,
   client = 'ca-pub-5210017545918559', // User provided client ID
   fullWidthResponsive = true,
+  minWidthMediaQuery,
 }: GoogleAdProps) {
+  const insRef = useRef<HTMLModElement>(null)
+
   useEffect(() => {
+    const el = insRef.current
+    if (!el || el.dataset.adsbygoogleStatus) {
+      return
+    }
+    if (minWidthMediaQuery && !window.matchMedia(minWidthMediaQuery).matches) {
+      return
+    }
+    if (el.offsetParent === null) {
+      return
+    }
     try {
       (window.adsbygoogle = window.adsbygoogle || []).push({})
     }
     catch (e) {
       console.error('AdSense error', e)
     }
-  }, [])
+  }, [minWidthMediaQuery])
 
   return (
     <div className={className} aria-hidden={true}>
       <ins
+        ref={insRef}
         className="adsbygoogle"
         style={style || { display: 'block' }}
         data-ad-client={client}

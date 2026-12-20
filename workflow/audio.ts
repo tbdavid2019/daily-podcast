@@ -225,11 +225,12 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
       segmentCheckpointKeys.push(...segmentKeys)
 
       // To avoid exceeding Cloudflare Workers Free limit (50 external subrequests per invocation),
-      // suspend every 2 batches (<= 10 TTS calls plus any key failover attempts per invocation).
-      if (batchIndex > 0 && batchIndex % 2 === 0) {
+      // suspend every batch (<= 5 TTS calls plus any key failover attempts per invocation).
+      if (batchIndex > 0) {
         await step.sleep(`pause before audio batch ${batchIndex + 1}`, '1 second')
       }
 
+      const trippedGeminiConfigIds = new Set<string>()
       const batchResult = await step.do(`create audio batch ${batchIndex + 1}`, AUDIO_BATCH_STEP_CONFIG, async () => {
         const existingBatch = await this.env.HACKER_NEWS_R2.head(deterministicBatchKey)
         if (existingBatch) {
@@ -271,7 +272,10 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
             continue
           }
 
-          const audio = await synthesize(segment.text, segment.speaker, this.env, { isEnglish })
+          const audio = await synthesize(segment.text, segment.speaker, this.env, {
+            isEnglish,
+            trippedConfigIds: trippedGeminiConfigIds,
+          })
           const typedBuffer = new Uint8Array(await audio.arrayBuffer())
           if (!typedBuffer.byteLength) {
             throw new Error('podcast audio size is 0')

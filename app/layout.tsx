@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next'
-import process from 'node:process'
 import localFont from 'next/font/local'
 import Script from 'next/script'
 import { AudioPlayerProvider } from '@/components/audio-player-context'
@@ -13,16 +12,19 @@ import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { WebMcpProvider } from '@/components/webmcp-provider'
 import { brandAssetVersion, podcastDescription, podcastTitle } from '@/config'
+import { getBaseUrl } from '@/lib/discovery'
 import './globals.css'
 
+const baseUrl = getBaseUrl()
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://podcast.david888.com'),
+  metadataBase: new URL(baseUrl),
   title: podcastTitle,
   description: podcastDescription,
   openGraph: {
     title: podcastTitle,
     description: podcastDescription,
-    url: 'https://podcast.david888.com',
+    url: baseUrl,
     siteName: podcastTitle,
     type: 'website',
     locale: 'zh_TW',
@@ -50,7 +52,7 @@ export const metadata: Metadata = {
     ],
   },
   alternates: {
-    canonical: 'https://podcast.david888.com',
+    canonical: baseUrl,
     types: {
       'application/rss+xml': [
         {
@@ -82,6 +84,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: '#111827',
+  viewportFit: 'cover',
 }
 
 const jetbrainsMono = localFont({
@@ -118,7 +121,7 @@ export default function RootLayout({
                 '@type': 'WebSite',
                 'name': podcastTitle,
                 'description': podcastDescription,
-                'url': 'https://podcast.david888.com',
+                'url': baseUrl,
               }).replace(/</g, '\\u003c'),
             }}
           />
@@ -142,22 +145,28 @@ export default function RootLayout({
             strategy="afterInteractive"
           />
 
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-[#0F4C81] focus:text-white focus:text-sm focus:font-semibold focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[#0F4C81]"
+          >
+            跳至主要內容 / Skip to content
+          </a>
+
           <BingBackground />
-          <BgToggle />
 
           <div className="flex justify-center min-h-screen relative">
             {/* Left Sidebar - PC Only */}
-            <aside className="hidden xl:block w-[160px] sticky top-4 h-fit pt-20 mr-4">
+            <aside aria-label="左側廣告 / Left advertisement" className="hidden xl:block w-[160px] sticky top-4 h-fit pt-20 mr-4">
               <div className="glass p-2.5 rounded-2xl border border-zinc-200/80 shadow-md">
-                <div className="text-[11px] font-bold text-center text-zinc-500 mb-2 uppercase tracking-wider">Advertisement</div>
-                <GoogleAd slot="7008136098" style={{ display: 'inline-block', width: '136px', height: '600px' }} />
+                <div className="text-[11px] font-bold text-center text-zinc-600 mb-2 uppercase tracking-wider">Advertisement</div>
+                <GoogleAd slot="7008136098" minWidthMediaQuery="(min-width: 1280px)" style={{ display: 'inline-block', width: '136px', height: '600px' }} />
               </div>
             </aside>
 
             {/* Main Content */}
-            <div className="w-full max-w-3xl flex-shrink-0 z-10">
-              <SiteHeader installButton={<PwaInstallButton />} />
-              <main className="max-w-3xl mx-auto px-4 pb-28">
+            <div className="w-full max-w-3xl flex-shrink-0 z-10 px-4 pt-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))]">
+              <SiteHeader installButton={<PwaInstallButton />} bgToggle={<BgToggle />} />
+              <main id="main-content" className="max-w-3xl mx-auto">
                 <div className="max-w-3xl mx-auto space-y-6">
                   {children}
                 </div>
@@ -166,10 +175,10 @@ export default function RootLayout({
             </div>
 
             {/* Right Sidebar - PC Only */}
-            <aside className="hidden xl:block w-[160px] sticky top-4 h-fit pt-20 ml-4">
+            <aside aria-label="右側廣告 / Right advertisement" className="hidden xl:block w-[160px] sticky top-4 h-fit pt-20 ml-4">
               <div className="glass p-2.5 rounded-2xl border border-zinc-200/80 shadow-md">
-                <div className="text-[11px] font-bold text-center text-zinc-500 mb-2 uppercase tracking-wider">Advertisement</div>
-                <GoogleAd slot="7008136098" style={{ display: 'inline-block', width: '136px', height: '600px' }} />
+                <div className="text-[11px] font-bold text-center text-zinc-600 mb-2 uppercase tracking-wider">Advertisement</div>
+                <GoogleAd slot="7008136098" minWidthMediaQuery="(min-width: 1280px)" style={{ display: 'inline-block', width: '136px', height: '600px' }} />
               </div>
             </aside>
           </div>

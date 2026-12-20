@@ -4,7 +4,7 @@
 
 ## 方案 A：新增 Workflow + 內容落地 R2/KV
 
-- **流程**：建立與 `HackerNewsWorkflow` 類似的工作流程，定時抓取 SoundOn RSS → 解析節目 →（可選）下載音訊 → 上傳 R2 → 落地節目資訊到 KV/D1。
+- **流程**：建立與 `PodcastScriptWorkflow` / `PodcastAudioWorkflow` 類似的工作流程，定時抓取 SoundOn RSS → 解析節目 →（可選）下載音訊 → 上傳 R2 → 落地節目資訊到 KV/D1。
 - **優點**：
   - 內容與音訊都掌握在自己手中，可離線備份、應對 RSS/MP3 失效。
   - 與現有 Hacker News 管線一致，部署與權限管理較單純。

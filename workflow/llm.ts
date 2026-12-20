@@ -48,6 +48,15 @@ function cleanModel(model: string): string {
   return model.startsWith('models/') ? model.slice(7) : model
 }
 
+function isGoogleGenerativeAiUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname === 'generativelanguage.googleapis.com'
+  }
+  catch {
+    return false
+  }
+}
+
 export function createLlmConfigs(env: object): LlmConfig[] {
   const primaryBaseUrl = normalizeBaseUrl(
     firstString(env, ['LLM_PRIMARY_BASE_URL', 'OPENAI_BASE_URL']) || DEFAULT_LLM_BASE_URL,
@@ -74,15 +83,16 @@ export function createLlmConfigs(env: object): LlmConfig[] {
     const prefix = `LLM_FALLBACK_${index}`
     const rawBaseUrl = readString(env, `${prefix}_BASE_URL`)
     const baseUrl = normalizeBaseUrl(rawBaseUrl || primaryBaseUrl)
-    const isGoogleEndpoint = baseUrl.includes('generativelanguage.googleapis.com')
+    const isGoogleEndpoint = isGoogleGenerativeAiUrl(baseUrl)
     const fallbackGeminiKey = isGoogleEndpoint
       ? firstString(env, ['GEMINI_API_KEY', 'GEMINI_DECISION_API_KEY', 'GEMINI_TTS_API_SECRET'])
       : ''
+    const sharesPrimaryEndpoint = !rawBaseUrl || baseUrl === primaryBaseUrl
     const apiKey = firstString(env, [
       `${prefix}_API_KEY`,
       `${prefix}_API_SECRET`,
       `${prefix}_KEY`,
-    ]) || fallbackGeminiKey || (readString(env, `${prefix}_MODEL`) || rawBaseUrl ? primaryApiKey : '')
+    ]) || fallbackGeminiKey || (sharesPrimaryEndpoint && readString(env, `${prefix}_MODEL`) ? primaryApiKey : '')
     if (!apiKey) {
       continue
     }

@@ -1,6 +1,7 @@
 'use client'
 
 import { Image as ImageIcon, ImageOff } from 'lucide-react'
+import { usePathname } from 'next/navigation'
 import { useSyncExternalStore } from 'react'
 import {
   getBgEnabledServerSnapshot,
@@ -8,9 +9,12 @@ import {
   setBgEnabledPreference,
   subscribeBgEnabled,
 } from '@/lib/bg-preference'
+import { isEnglishPath } from '@/lib/playback-share'
 import { cn } from '@/lib/utils'
 
 export function BgToggle() {
+  const pathname = usePathname()
+  const isEn = isEnglishPath(pathname)
   const enabled = useSyncExternalStore(
     subscribeBgEnabled,
     getBgEnabledSnapshot,
@@ -21,18 +25,25 @@ export function BgToggle() {
     setBgEnabledPreference(!enabled)
   }
 
+  const label = isEn
+    ? (enabled ? 'Disable background image' : 'Enable background image')
+    : (enabled ? '關閉背景圖片' : '開啟背景圖片')
+
   return (
     <button
       type="button"
       onClick={toggle}
+      aria-label={label}
+      aria-pressed={enabled}
+      title={label}
       className={cn(
-        'fixed top-4 right-4 z-50 p-2.5 rounded-full transition-all duration-300 shadow-md',
-        'glass border border-zinc-200/80 hover:scale-110 active:scale-95',
-        enabled ? 'text-[#0F4C81] bg-white/95 hover:bg-white' : 'text-zinc-500 bg-white/90 hover:bg-white',
+        'inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-xl transition-colors border shadow-sm active:scale-95',
+        enabled
+          ? 'text-[#0F4C81] bg-blue-50/80 border-blue-200/80 hover:bg-blue-100/80'
+          : 'text-zinc-600 bg-zinc-100/80 border-zinc-200/80 hover:bg-zinc-200/80',
       )}
-      title={enabled ? '關閉背景' : '開啟背景'}
     >
-      {enabled ? <ImageIcon className="w-5 h-5" /> : <ImageOff className="w-5 h-5" />}
+      {enabled ? <ImageIcon className="w-5 h-5" aria-hidden="true" /> : <ImageOff className="w-5 h-5" aria-hidden="true" />}
     </button>
   )
 }

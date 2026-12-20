@@ -97,8 +97,20 @@ export async function getContentFromReaderBatch(urls: readonly string[]): Promis
 
     const pages = parseBatchReaderPages(await response.json())
     const contents = new Map<string, string>()
+    const normalizedRequestedMap = new Map<string, string>()
+    for (const url of uniqueUrls) {
+      normalizedRequestedMap.set(normalizeReaderUrl(url), url)
+    }
+    const anyPageHasUrl = pages.some(page => typeof page?.url === 'string' && page.url.trim().length > 0)
+    const allowPositionalFallback = !anyPageHasUrl && pages.length === uniqueUrls.length
+
     for (const [index, page] of pages.entries()) {
-      const requestedUrl = uniqueUrls[index]
+      const returnedUrlRaw = typeof page?.url === 'string' ? page.url.trim() : ''
+      const returnedUrlNormalized = returnedUrlRaw ? normalizeReaderUrl(returnedUrlRaw) : ''
+      const matchedRequestedUrl = returnedUrlNormalized
+        ? normalizedRequestedMap.get(returnedUrlNormalized)
+        : undefined
+      const requestedUrl = matchedRequestedUrl || (allowPositionalFallback ? uniqueUrls[index] : undefined)
       const content = typeof page?.content === 'string' ? page.content.trim() : ''
       if (!requestedUrl || content.length < MIN_READER_CONTENT_CHARS) {
         if (requestedUrl) {
@@ -112,9 +124,8 @@ export async function getContentFromReaderBatch(urls: readonly string[]): Promis
 
       contents.set(requestedUrl, content)
       contents.set(normalizeReaderUrl(requestedUrl), content)
-      const returnedUrl = typeof page?.url === 'string' ? normalizeReaderUrl(page.url) : ''
-      if (returnedUrl) {
-        contents.set(returnedUrl, content)
+      if (returnedUrlNormalized) {
+        contents.set(returnedUrlNormalized, content)
       }
     }
 
@@ -157,20 +168,16 @@ async function getContentFromReader(url: string, format: 'html' | 'markdown', se
 
   // Try nodes in order
   for (const node of SELF_HOSTED_MARKDOWN_NODES) {
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 15000) // 15s timeout
     try {
       const targetUrl = `${node}/${url}`
       console.info(`Trying self-hosted reader node: ${node}`)
-
-      // Use a timeout for self-hosted nodes to fail fast
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), 15000) // 15s timeout
 
       const response = await fetch(targetUrl, {
         headers: readerHeaders,
         signal: controller.signal,
       })
-
-      clearTimeout(timeoutId)
 
       if (response.ok) {
         const text = await response.text()
@@ -184,12 +191,14 @@ async function getContentFromReader(url: string, format: 'html' | 'markdown', se
         console.warn(`Self-hosted reader node ${node} returned insufficient content or error page`)
         continue
       }
-
       console.warn(`Self-hosted reader node ${node} failed: ${response.status} ${response.statusText}`)
       // Don't break immediately on 4xx/5xx from one node, try next one
     }
     catch (error) {
-      console.warn(`Self-hosted reader node ${node} error:`, error)
+      console.warn(`Self-hosted reader node ${node} failed:`, error)
+    }
+    finally {
+      clearTimeout(timeoutId)
     }
   }
 
@@ -973,62 +982,64 @@ export async function getAllStories(today: string, _config: unknown, options: St
     return limit === undefined || limit > 0
   }
 
-  // 只抓取需要的來源
-  const fetchPromises: Record<StorySource, Promise<Story[]>> = {
-    'hacker-news': shouldFetchSource('hacker-news')
-      ? getHackerNewsTopStories(today, {
-          excludeIds: excludeStoryIds,
-          excludeUrls: excludeStoryUrls,
-          targetCount: limits['hacker-news'],
-          minPoints: parseHnMinPoints(
-            options.minPoints ?? (typeof (_config as { HN_MIN_POINTS?: unknown })?.HN_MIN_POINTS === 'string'
-              ? (_config as { HN_MIN_POINTS?: string }).HN_MIN_POINTS
-              : undefined),
-            DEFAULT_HN_MIN_POINTS,
-          ),
+  // 只抓取需要的來源，使用 lazy thunk 避免提前觸發所有連線
+  // (hacker-news 內部會同時發起 3 條請求，因此先單獨執行，其餘 4 個來源再並行，嚴格遵守 6 條上限)
+  const fetchHackerNews = shouldFetchSource('hacker-news')
+    ? () => getHackerNewsTopStories(today, {
+        excludeIds: excludeStoryIds,
+        excludeUrls: excludeStoryUrls,
+        targetCount: limits['hacker-news'],
+        minPoints: parseHnMinPoints(
+          options.minPoints ?? (typeof (_config as { HN_MIN_POINTS?: unknown })?.HN_MIN_POINTS === 'string'
+            ? (_config as { HN_MIN_POINTS?: string }).HN_MIN_POINTS
+            : undefined),
+          DEFAULT_HN_MIN_POINTS,
+        ),
+      })
+        .then((stories) => {
+          console.info(`[Hacker News] Fetched ${stories.length} stories successfully`)
+          return stories
         })
-          .then((stories) => {
-            console.info(`[Hacker News] Fetched ${stories.length} stories successfully`)
-            return stories
-          })
-          .catch((err) => {
-            console.error('Failed to get Hacker News stories:', err)
-            return []
-          })
-      : Promise.resolve([]),
-    'github-trending': shouldFetchSource('github-trending')
-      ? getGitHubTrendingStories().catch((err) => {
-          console.error('Failed to get GitHub trending stories:', err)
+        .catch((err) => {
+          console.error('Failed to get Hacker News stories:', err)
           return []
         })
-      : Promise.resolve([]),
-    'product-hunt': shouldFetchSource('product-hunt')
-      ? getProductHuntStories().catch((err) => {
-          console.error('Failed to get Product Hunt stories:', err)
-          return []
-        })
-      : Promise.resolve([]),
-    'dev-to': shouldFetchSource('dev-to')
-      ? getDevToStories().catch((err) => {
-          console.error('Failed to get Dev.to stories:', err)
-          return []
-        })
-      : Promise.resolve([]),
-    'reddit': shouldFetchSource('reddit')
-      ? getRedditStories({ excludeRedditIds, today }).catch((err) => {
-          console.error('Failed to get Reddit stories:', err)
-          return []
-        })
-      : Promise.resolve([]),
-  }
+    : async () => [] as Story[]
 
-  // 並行抓取所有需要的來源
-  const [hackerNewsStories, githubStories, productHuntStories, devToStories, redditStories] = await Promise.all([
-    fetchPromises['hacker-news'],
-    fetchPromises['github-trending'],
-    fetchPromises['product-hunt'],
-    fetchPromises['dev-to'],
-    fetchPromises.reddit,
+  const fetchGithub = shouldFetchSource('github-trending')
+    ? () => getGitHubTrendingStories().catch((err) => {
+        console.error('Failed to get GitHub trending stories:', err)
+        return []
+      })
+    : async () => [] as Story[]
+
+  const fetchProductHunt = shouldFetchSource('product-hunt')
+    ? () => getProductHuntStories().catch((err) => {
+        console.error('Failed to get Product Hunt stories:', err)
+        return []
+      })
+    : async () => [] as Story[]
+
+  const fetchDevTo = shouldFetchSource('dev-to')
+    ? () => getDevToStories().catch((err) => {
+        console.error('Failed to get Dev.to stories:', err)
+        return []
+      })
+    : async () => [] as Story[]
+
+  const fetchReddit = shouldFetchSource('reddit')
+    ? () => getRedditStories({ excludeRedditIds, today }).catch((err) => {
+        console.error('Failed to get Reddit stories:', err)
+        return []
+      })
+    : async () => [] as Story[]
+
+  const hackerNewsStories = await fetchHackerNews()
+  const [githubStories, productHuntStories, devToStories, redditStories] = await Promise.all([
+    fetchGithub(),
+    fetchProductHunt(),
+    fetchDevTo(),
+    fetchReddit(),
   ])
 
   console.info('Stories fetched from all sources:', {
@@ -1081,6 +1092,7 @@ export async function getRedditStories(options: { excludeRedditIds?: Set<string>
       'Accept': 'application/atom+xml',
       'User-Agent': 'DailyPodcast/1.0 (for tech news aggregation)',
     },
+    signal: AbortSignal.timeout(15000),
   })
   if (!response.ok) {
     throw new Error(`Reddit combined RSS returned ${response.status}; retry after ${response.headers.get('x-ratelimit-reset') || 'unknown'} seconds`)

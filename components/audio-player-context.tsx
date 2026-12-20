@@ -103,7 +103,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       if (audioRef.current) {
         audioRef.current.volume = savedVol
         audioRef.current.muted = savedMuted
-        if (episode) {
+        if (episode && isVisible) {
           audioRef.current.src = episode.audioSrc
           audioRef.current.playbackRate = playbackRateRef.current
         }
@@ -162,9 +162,15 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     setCurrentEpisode(episode)
     saveLastEpisode(episode, isPlayerVisible)
     if (audioRef.current && !isPlaying) {
+      const savedPosition = audioRef.current.currentTime > 0
+        ? audioRef.current.currentTime
+        : getEpisodeProgress(episode.date, episode.variant)
+      if (savedPosition > 0) {
+        pendingSeekRef.current = savedPosition
+      }
       audioRef.current.src = episode.audioSrc
       audioRef.current.playbackRate = playbackRateRef.current
-      setCurrentTime(0)
+      setCurrentTime(savedPosition > 0 ? savedPosition : 0)
       setDuration(episode.duration || 0)
     }
   }, [isPlayerVisible, isPlaying])
@@ -233,6 +239,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         setIsPlaying(true)
       }
       catch (error) {
+        setIsLoading(false)
         if (error instanceof Error && error.name !== 'AbortError') {
           console.warn('Audio play error:', error)
           setHasError(true)
@@ -240,6 +247,10 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       }
     }
     else {
+      if (hasError || !audio.src) {
+        audio.src = episode.audioSrc
+        audio.load()
+      }
       if (targetStart !== undefined) {
         applyPlaybackStart(audio, targetStart)
         setCurrentTime(audio.currentTime)
@@ -250,13 +261,14 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         setIsPlaying(true)
       }
       catch (error) {
+        setIsLoading(false)
         if (error instanceof Error && error.name !== 'AbortError') {
           console.warn('Audio play error:', error)
           setHasError(true)
         }
       }
     }
-  }, [currentEpisode, isMuted, volume])
+  }, [currentEpisode, hasError, isMuted, volume])
 
   const togglePlayPause = useCallback(() => {
     const audio = audioRef.current
@@ -350,6 +362,25 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     })
   }, [currentEpisode, seek, skip])
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !currentEpisode) {
+      return
+    }
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
+    if (typeof navigator.mediaSession.setPositionState === 'function' && Number.isFinite(duration) && duration > 0) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration,
+          playbackRate,
+          position: Math.max(0, Math.min(currentTime, duration)),
+        })
+      }
+      catch {
+        // Ignore unsupported position state errors
+      }
+    }
+  }, [currentEpisode, currentTime, duration, isPlaying, playbackRate])
+
   const handleLoadedMetadata = () => {
     const audio = audioRef.current
     if (!audio) {
@@ -431,26 +462,23 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   }, [isMuted])
 
   const toggleMute = useCallback(() => {
-    setIsMuted((prevMuted) => {
-      const nextMuted = !prevMuted
+    const nextMuted = !isMuted
+    setIsMuted(nextMuted)
+    if (audioRef.current) {
+      audioRef.current.muted = nextMuted
+    }
+    if (!nextMuted && volume === 0) {
+      const restored = prevVolumeRef.current > 0 ? prevVolumeRef.current : 1.0
+      setVolume(restored)
       if (audioRef.current) {
-        audioRef.current.muted = nextMuted
+        audioRef.current.volume = restored
       }
-      if (!nextMuted) {
-        if (volume === 0) {
-          const restored = prevVolumeRef.current > 0 ? prevVolumeRef.current : 1.0
-          setVolume(restored)
-          if (audioRef.current) {
-            audioRef.current.volume = restored
-          }
-          saveVolumePreference(restored, false)
-          return false
-        }
-      }
+      saveVolumePreference(restored, false)
+    }
+    else {
       saveVolumePreference(volume, nextMuted)
-      return nextMuted
-    })
-  }, [volume])
+    }
+  }, [isMuted, volume])
 
   const handleVolumeChange = () => {
     const audio = audioRef.current

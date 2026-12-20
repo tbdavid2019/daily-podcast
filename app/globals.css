@@ -78,6 +78,31 @@ body {
   }
   body {
     @apply bg-background text-foreground transition-colors duration-500;
+    caret-color: #0f4c81;
+  }
+  ::selection {
+    background-color: rgba(15, 76, 129, 0.18);
+    color: #0f4c81;
+  }
+  :focus-visible {
+    outline: 2px solid #0f4c81;
+    outline-offset: 2px;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: rgba(71, 85, 105, 0.35);
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(15, 76, 129, 0.55);
   }
 }
 
@@ -92,7 +117,7 @@ body {
 
 @keyframes zoom-out {
   from {
-    transform: scale(1.1);
+    transform: scale(1.06);
   }
   to {
     transform: scale(1);
@@ -100,5 +125,20 @@ body {
 }
 
 .animate-zoom-out {
-  animation: zoom-out 20s ease-out forwards;
+  animation: zoom-out 20s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-zoom-out {
+    animation: none;
+    transform: none;
+  }
+  .animate-ping {
+    animation: none;
+    opacity: 0.7;
+  }
+  .animate-pulse {
+    animation: none;
+    opacity: 0.85;
+  }
 }

@@ -19,6 +19,7 @@ export interface VerifiedRssPost {
 export interface CheckedRssPostsResult {
   verifiedPosts: VerifiedRssPost[]
   hasRecentPendingAudio: boolean
+  hasHeadError?: boolean
 }
 
 const RSS_AUDIO_HEAD_CONCURRENCY = 6
@@ -31,6 +32,7 @@ export async function checkRssPostsAudio(
 ): Promise<CheckedRssPostsResult> {
   const verifiedPosts: VerifiedRssPost[] = []
   let hasRecentPendingAudio = false
+  let hasHeadError = false
   const batchSize = Math.max(1, Math.min(concurrency, 6))
 
   for (let start = 0; start < posts.length; start += batchSize) {
@@ -44,6 +46,7 @@ export async function checkRssPostsAudio(
           return await bucket.head(post.audio)
         }
         catch (error) {
+          hasHeadError = true
           console.warn(`RSS: R2 head failed for ${post.audio}`, error)
           return null
         }
@@ -74,6 +77,7 @@ export async function checkRssPostsAudio(
   return {
     verifiedPosts,
     hasRecentPendingAudio,
+    hasHeadError,
   }
 }
 
@@ -197,8 +201,9 @@ export async function buildRssFeedResponse(env: RssFeedEnv, options: RssFeedOpti
     targetDates.map(day => getArticleByDate(env, day, options.variant)),
   )).filter(Boolean) as Article[]
 
-  const { verifiedPosts, hasRecentPendingAudio } = await checkRssPostsAudio(posts, env.HACKER_NEWS_R2)
-  const staticHost = (env.NEXT_STATIC_HOST || '').replace(/\/+$/, '')
+  const { verifiedPosts, hasRecentPendingAudio, hasHeadError } = await checkRssPostsAudio(posts, env.HACKER_NEWS_R2)
+  const rawStaticHost = (env.NEXT_STATIC_HOST || '').trim().replace(/\/+$/, '')
+  const staticHost = /^https?:\/\//i.test(rawStaticHost) ? rawStaticHost : baseUrl
 
   for (const { post, audioSize, contentType } of verifiedPosts) {
     const postPath = isNamedVariant ? `/post/${post.date}/${options.variant}` : `/post/${post.date}`
@@ -254,7 +259,7 @@ export async function buildRssFeedResponse(env: RssFeedEnv, options: RssFeedOpti
 
   try {
     await env.HACKER_NEWS_KV.put(rssCacheKey, xml, {
-      expirationTtl: hasRecentPendingAudio ? RSS_CACHE_TTL_PENDING_SECONDS : RSS_CACHE_TTL_READY_SECONDS,
+      expirationTtl: (hasRecentPendingAudio || hasHeadError) ? RSS_CACHE_TTL_PENDING_SECONDS : RSS_CACHE_TTL_READY_SECONDS,
     })
   }
   catch (error) {

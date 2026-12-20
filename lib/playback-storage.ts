@@ -150,14 +150,30 @@ export function getListenHistoryMap(): HistoryMap {
     if (raw === cachedHistoryRaw) {
       return cachedHistoryMap
     }
-    const parsed = JSON.parse(raw) as HistoryMap
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      cachedHistoryRaw = null
+      cachedHistoryMap = {}
+      return {}
+    }
     cachedHistoryRaw = raw
-    cachedHistoryMap = parsed
-    return parsed
+    cachedHistoryMap = parsed as HistoryMap
+    return { ...cachedHistoryMap }
   }
   catch {
     return {}
   }
+}
+
+const MAX_HISTORY_ENTRIES = 180
+
+function pruneHistoryMap(map: HistoryMap): HistoryMap {
+  const entries = Object.entries(map)
+  if (entries.length <= MAX_HISTORY_ENTRIES) {
+    return map
+  }
+  entries.sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0))
+  return Object.fromEntries(entries.slice(0, MAX_HISTORY_ENTRIES))
 }
 
 export function markEpisodeProgress(date: string, variant: string | undefined, time: number, duration?: number): void {
@@ -166,18 +182,23 @@ export function markEpisodeProgress(date: string, variant: string | undefined, t
     return
   }
   try {
-    const map = getListenHistoryMap()
+    const currentMap = getListenHistoryMap()
     const key = getHistoryKey(date, variant)
-    const dur = duration && Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : (map[key]?.duration || 0)
+    const prev = currentMap[key]
+    const dur = duration && Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : (prev?.duration || 0)
     const isCompleted = dur > 0 && (time >= dur - 5 || (dur > 30 && time / dur >= 0.98))
-    map[key] = {
-      completed: isCompleted || (map[key]?.completed ?? false),
+    const nextRecord = {
+      completed: isCompleted || (prev?.completed ?? false),
       progress: Math.floor(Math.max(0, time)),
       duration: dur,
       updatedAt: Date.now(),
     }
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(map))
-    window.dispatchEvent(new CustomEvent('podcast_history_updated', { detail: { key, record: map[key] } }))
+    const nextMap = pruneHistoryMap({ ...currentMap, [key]: nextRecord })
+    const serialized = JSON.stringify(nextMap)
+    localStorage.setItem(HISTORY_STORAGE_KEY, serialized)
+    cachedHistoryRaw = serialized
+    cachedHistoryMap = nextMap
+    window.dispatchEvent(new CustomEvent('podcast_history_updated', { detail: { key, record: nextRecord } }))
   }
   catch {
     // Ignore storage quota errors
@@ -190,17 +211,22 @@ export function markEpisodeCompleted(date: string, variant?: string, duration?: 
     return
   }
   try {
-    const map = getListenHistoryMap()
+    const currentMap = getListenHistoryMap()
     const key = getHistoryKey(date, variant)
-    const dur = duration && Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : (map[key]?.duration || 0)
-    map[key] = {
+    const prev = currentMap[key]
+    const dur = duration && Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : (prev?.duration || 0)
+    const nextRecord = {
       completed: true,
       progress: 0,
       duration: dur,
       updatedAt: Date.now(),
     }
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(map))
-    window.dispatchEvent(new CustomEvent('podcast_history_updated', { detail: { key, record: map[key] } }))
+    const nextMap = pruneHistoryMap({ ...currentMap, [key]: nextRecord })
+    const serialized = JSON.stringify(nextMap)
+    localStorage.setItem(HISTORY_STORAGE_KEY, serialized)
+    cachedHistoryRaw = serialized
+    cachedHistoryMap = nextMap
+    window.dispatchEvent(new CustomEvent('podcast_history_updated', { detail: { key, record: nextRecord } }))
   }
   catch {
     // Ignore
