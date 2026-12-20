@@ -7,6 +7,7 @@ import {
   buildEpisodeIndexKey,
   buildRssCacheKey,
   parseEpisodeCatalogIndex,
+  toCatalogStories,
   updateEpisodeIndexDates,
 } from '@/workflow/efficiency'
 
@@ -140,11 +141,15 @@ export function resolveCatalogIntroSummary(introContent?: string, podcastContent
   return firstLine || ''
 }
 
-function catalogEntryToArticle(entry: EpisodeCatalogEntry, fallbackVariant: string): Article {
+export function catalogEntryToArticle(entry: EpisodeCatalogEntry, fallbackVariant: string): Article {
   return {
     date: entry.date,
     title: entry.title,
-    stories: [],
+    stories: (entry.stories || []).map(story => ({
+      title: story.title,
+      ...(story.url ? { url: story.url } : {}),
+      ...(story.hackerNewsUrl ? { hackerNewsUrl: story.hackerNewsUrl } : {}),
+    })) as Article['stories'],
     podcastContent: '',
     blogContent: '',
     introContent: entry.introContent,
@@ -156,6 +161,7 @@ function catalogEntryToArticle(entry: EpisodeCatalogEntry, fallbackVariant: stri
 }
 
 export function articleToCatalogEntry(article: Article, fallbackVariant: string): EpisodeCatalogEntry {
+  const compactStories = toCatalogStories(article.stories)
   return {
     date: article.date,
     title: article.title,
@@ -164,6 +170,7 @@ export function articleToCatalogEntry(article: Article, fallbackVariant: string)
     updatedAt: getArticleTimestamp(article.date, article.updatedAt),
     variant: article.variant || fallbackVariant,
     ...(typeof article.audioDurationSec === 'number' ? { audioDurationSec: article.audioDurationSec } : {}),
+    ...(compactStories ? { stories: compactStories } : {}),
   }
 }
 

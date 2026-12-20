@@ -102,7 +102,7 @@ export function Comments({
     <div
       className={cn('w-full', className)}
       style={{
-        '--garrul-font': 'var(--font-jetbrains-mono), var(--font-gen-jyuu-gothic), system-ui, -apple-system, sans-serif',
+        '--garrul-font': 'var(--font-gen-jyuu-gothic), system-ui, -apple-system, sans-serif',
         '--garrul-accent': '#0F4C81',
         '--garrul-accent-hover': '#0a365c',
         '--garrul-link': '#0F4C81',

@@ -2,6 +2,18 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-20] 字型子集化與排版優化、RSS 精簡 Catalog 重建與文件對齊
+
+- **字型子集化與本文字型順序調整 (`public/fonts/GenJyuuGothic-Medium.woff2`、`app/layout.tsx`、`app/globals.css`、`tailwind.config.ts`、`components/comments.tsx`)**：
+  - 以 `pyftsubset` 將 `GenJyuuGothic-Medium.woff2` 子集化為 Big5 常用繁體中文第一字面 + ASCII + Latin-1 + CJK 標點／常用符號與專案 UI 字元（6,089 codepoints），檔案大小由 **3.4 MB 降至 1.3 MB（-62%）**。
+  - 將 `GenJyuuGothic` 與 `JetBrainsMono` 設為 `preload: false` 避免阻斷 LCP，並將內文與 UI `sans` 字型調整為比例字型優先，`JetBrainsMono` 專用於 `font-mono`（程式碼、時間戳與數據欄位）。
+- **RSS 90 天重建改讀精簡 Catalog 索引 (`workflow/efficiency.ts`、`lib/content.ts`、`lib/rss.ts`、`workflow/index.ts`、`workflow/audio.ts`)**：
+  - `EpisodeCatalogEntry` 新增可選精簡 `stories` 欄位（僅保留 `title`、`url`、`hackerNewsUrl`，上限 20 筆）並於文稿存檔、回填與音訊發布時同步寫入，維持舊格式完全向下相容。
+  - `buildRssFeedResponse()` 改為優先讀取單一 `catalog:{env}:{variant}:episodes`（1 次 KV read）取代一次載入 90 份完整 script JSON；未 seeded 或缺漏日期僅執行受控 fallback（上限 12 筆 `getArticleByDate()`），若有缺漏則套用 60 秒短 TTL 避免長快取不完整 RSS。
+- **文件漂移修正 (`README.md`、`docs/CONFIG-GUIDE.md`)**：
+  - 對齊 `README.md` 的自架 Markdown Reader 節點（`2md.david888.com`／`2md.glsoft.ai`）、Plan B 雙軌策展與 4 層決策引擎、Cron 時區、`llm.glsoft.ai/v1` 主節點、`gemini-3.8-flash-lite-tts`（`Sadaltager`／`Leda`）、TTS 表格去重與 `pnpm test:sources`。
+  - 對齊 `docs/CONFIG-GUIDE.md` 的 `keepDays = 60`／`rssDays = 90`／`sitemapDays = Infinity`、`NEXT_STATIC_HOST = https://r2.david888.com` 及 `AUDIO_SPEED` 各家支援說明。
+
 ## [2026-12-20] Impeccable 前端品質稽核與 EGM 架構／安全／Free Plan 盤點修復
 
 - **安全性與 Credential 防護 (`workflow/llm.ts`、`worker/index.ts`、`worker/workflow-security.ts`)**：

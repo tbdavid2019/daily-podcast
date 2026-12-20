@@ -18,7 +18,7 @@
 - **🧠 Clef/Jev 多層次決策模型接入、全資訊源每日候選 (Plan B) 與品質浮動制 (2026-10-08)**：接入三層式階梯容錯架構（Clef Flash ➜ 自架節點 ➜ Jev Cloud），每日自 5 大社群收集 32 篇候選，依分數動態決定當日選題篇數（6～9 篇品質浮動制），並建立嚴格訃聞/悼念防護網，兼顧主題多樣性、資訊密度與 Cloudflare Free Plan 預算。詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **🎧 全站底部懸浮播放列與英聽練習多段速 (2026-10-05)**：導入毛玻璃全域懸浮播放列，支援 10 秒倒轉/快轉與即時分享時間戳；新增 0.5x、0.75x、0.9x 專屬英聽練習慢速檔位，並提供英文版高解析度封面與時間更新重繪隔離最佳化。詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **📄 llms.txt / llms-full.txt AI 規範整合 (2026-08-10)**：遵循 llmstxt.org 標準新增 `/llms.txt` 與 `/llms-full.txt`，提供 LLM 與 AI Agent 的精簡與完整網站結構索引、API 說明與探索鏈結。同時注入 `Link: </llms.txt>; rel="llms-txt"; type="text/markdown"` HTTP 探索標頭。詳見 [CHANGELOG.md](CHANGELOG.md)。
-- **🧪 自架來源、完整 Podcast 對話與 Free Plan 驗證 (2026-08-02)**：文章全文與討論內容依序由三台自架 Markdown reader 取得：`https://create360.ai`、`http://git.glsoft.ai:8083`、`http://60.248.142.126:8083`。Podcast 腳本維持直接閱讀完整原始內容，不改成只吃摘要；每個成功取得的故事都必須有男女主持人的完整觀點交換，重要故事再展開 2–3 個來回。正式重跑結果為 7 則故事、19 段對話、6,059 字純對話；23 個 Gemini TTS segment 分成 5 批，每批最多 5 次外部請求，未超過 Cloudflare Workers Free Plan 的 50 次限制。詳見 [CHANGELOG.md](CHANGELOG.md)。
+- **🧪 自架來源、完整 Podcast 對話與 Free Plan 驗證 (2026-08-02)**：歷史紀錄中曾使用多組自架 Markdown reader；現行節點已整併為 `https://2md.david888.com`（Primary，含 `/v1/batch`）與 `https://2md.glsoft.ai`（Secondary）。詳細最新架構見 [CHANGELOG.md](CHANGELOG.md)。
 - **⚡ Web Worker 邊緣快取與 KV 去重 (2026-07-20)**：啟用 Cloudflare Workers Cache，在 Worker invocation 前快取 HTML 與 RSS；HTML 的 Edge TTL 為 10 分鐘、瀏覽器為 60 秒，RSC／router payload 則在外層 Worker 強制 `private, no-store`。移除會累積完整 Podcast script 的全域 `Map`，改用 React request-scoped cache 去除同一 SSR 的重複 KV reads，並新增實際 header 與 build gate 回歸測試。詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **🛡️ Next.js 與 production dependencies 安全更新 (2026-07-20)**：Next.js 由 15.4.6 升至 15.5.20，React 升至 19.2.7、OpenNext Cloudflare adapter 升至 1.20.1，並同步更新 Puppeteer、Cheerio、Radix 與 build tooling。Production audit 已由 60 項降至 4 項，Critical／High 均為 0；AI SDK 保持既有 `ai` 4.x／`@ai-sdk/openai` 1.x major。詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **🎧 音訊合併改為 bounded-memory R2 Multipart (2026-07-20)**：最終 Podcast 不再一次下載所有 batch 或建立整集 combined buffer；現在以 5 MiB 固定 Part、R2 range stream 與 `FixedLengthStream` 直接上傳，WAV 只保留一個正確總檔 header。每個 Part 可獨立重試，失敗會 abort，解決 128MB 峰值記憶體風險。詳見 [CHANGELOG.md](CHANGELOG.md)。
@@ -29,7 +29,7 @@
 - **🌐 RSS CORS 與 Cloudflare 部署指令修正 (2026-07-08)**：`/rss.xml` 現在會回傳 `Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods` 與 `Access-Control-Allow-Headers`，可供前端瀏覽器直接跨站抓取 RSS。另已釐清 Cloudflare 正確部署指令必須使用 `pnpm run deploy`，不能使用 `pnpm deploy`，並同步修正文件與腳本。詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **🤖 Agent Discovery / robots.txt / Markdown for Agents (2026-07-07)**：新增正式 `robots.txt`（含 `GPTBot`、`OAI-SearchBot`、`Claude-Web`、`Google-Extended` 與 wildcard 規則）、`Content-Signal`、首頁 `Link` discovery headers、`/.well-known/api-catalog`、`/.well-known/agent-skills/index.json`、`/openapi.json`、`/api/status` 與 `/docs/api`。同時支援首頁與文章頁在 `Accept: text/markdown` 時回傳 Markdown，並已部署至 `https://podcast.david888.com`。詳見 [CHANGELOG.md](CHANGELOG.md)。
 - **🖼️ Bing 背景與 Bento 視覺最佳化 (2026-04-24)**：加入動態 Bing 桌布背景功能，支援從 GitHub 來源隨機抓取歷史桌布，並套用平滑的呼吸動畫。同時全面套用 **Bento 設計風格**，加入毛玻璃質感 (`backdrop-blur`)、現代 `Inter` 字體與精緻的間距系統。背景開關預設調整為 **開啟 (ON)**，使用者仍可於右上角手動切換。
-- **🎙️ Gemini TTS 多金鑰容錯 (2026-07)**：預設採用 **Gemini 2.5 Pro Preview TTS**（男聲 `Charon` / 女聲 `Leda`）進行繁體中文與英文雙人對談語音合成，支援主金鑰與多組備援金鑰自動故障轉移；不再自動降級至免費 Edge TTS。
+- **🎙️ Gemini TTS 多金鑰容錯**：預設採用 **Gemini 3.8 Flash-Lite TTS**（`gemini-3.8-flash-lite-tts`，男聲 `Sadaltager` / 女聲 `Leda`）進行繁體中文與英文雙人對談語音合成，支援主金鑰、多組備援金鑰與代理 `baseUrl` 自動故障轉移；不再自動降級至免費 Edge TTS。
 - **🎙️ OpenAI TTS 語速調整 (2026-02-05)**：新增 OpenAI TTS 的 `speed` 參數支援，預設語速調整為 **1.3 倍**（快 30%），大幅縮短播放時間。這讓文稿可以更長、內容更豐富，同時保持合理的播放時長。可透過 `AUDIO_SPEED` 環境變數自訂（範圍 0.25-4.0，建議 1.0-1.5）。
 - **🔧 Reddit Self Post 修復 (2026-02-05)**：移除了 `!postData.is_self` 過濾條件，解決 Reddit 回傳 0 篇文章的問題。之前的邏輯會過濾掉所有純文字討論貼文，導致 r/sysadmin (10/10) 和 r/dataengineering (9/10) 的文章幾乎全部被排除。現在 self posts 可以透過 JSON API 正確擷取 selftext 內容，大幅增加 Reddit 來源的文章數量與討論深度。
 - **Reddit 來源最佳化**：改用資訊密度較高的技術版面（LocalLLaMA、coding、netsec、sysadmin、dataengineering），移除政治相關與較淺的討論版。
@@ -38,7 +38,7 @@
 - **Reddit 討論串**：改抓取 Reddit comments JSON，摘要與腳本可讀到社群觀點。
 - **Reddit 選題機制**：每版保留前 K 名後再隨機抽樣，降低重複又保留熱門度。
 - **內容過濾**：新增政治相關關鍵字過濾。
-- **排程比例**：Hacker News 7 篇、Reddit 3 篇。
+- **排程比例**：依 Plan B 雙軌策展政策，預設為 Hacker News 核心主力（保底 8 篇、目標 10 篇）+ 客座副來源最多 4 篇（總預算 11–14 篇）。
 - **內容來源**：一般文章先以 `https://2md.david888.com` 的 `/v1/batch` 每批最多取得 5 篇，再個別 fallback 至 `https://2md.david888.com`、`https://2md.glsoft.ai`；Hacker News 留言仍逐篇取得。Reddit 以一個合併 subreddit RSS 取得候選，再以單篇 RSS 取得正文與留言，外部文章才使用自架 reader。
 - **Gemini TTS 支援 (2026-02-08)**：新增 Google Gemini TTS 支援，使用 **Fenrir（男）**與 **Leda（女）**聲音。透過 `generativelanguage.googleapis.com` API 呼叫，需設定 Cloudflare Secret `GEMINI_TTS_API_SECRET`，可作為 OpenAI TTS 的替代方案。
 - **TTS 多金鑰容錯機制**：當預設 Gemini TTS 的主 API 金鑰遇到配額或端點異常時，會依序切換至 `GEMINI_TTS_FALLBACK_*_API_KEY` 備援金鑰繼續合成，並搭配 R2 segment checkpoint 在 Workflow 重試時續傳。
@@ -85,28 +85,25 @@ WebMCP 目前仍是實驗性功能。本機測試可在 Chrome 開啟 `chrome://
 專案已全面升級為 **Plan B 全源每日抓取 + Clef/Jev 多層次決策模型篩選 + 品質浮動制**：
 
 ### 1. 每日候選池（Candidate Pool）
-每日固定自 5 大技術社群平行抓取約 32 篇候選報導（消耗 5 次外部請求，遠低於 Cloudflare 50 次限額）：
-- **Hacker News**: 10 篇（高點數精選 + 官方備援）
-- **Reddit**: 6 篇（跨板塊精選 + 7 天去重）
-- **GitHub Trending**: 5 篇（熱門開源專案）
-- **Product Hunt**: 5 篇（最新產品動態）
-- **Dev.to**: 6 篇（社群工程實踐與深度好文）
+每日固定自 5 大技術社群抓取約 57 篇候選報導（`hacker-news` 先行、其餘來源再並行，確保同時對外連線不超過 Cloudflare 6 條上限）：
+- **Hacker News**: 高點數精選 + 官方 RSS 備援
+- **Reddit**: 跨板塊精選 + 7 天去重
+- **GitHub Trending**: 熱門開源專案
+- **Product Hunt**: 最新產品動態
+- **Dev.to**: 社群工程實踐與深度好文
 
 ### 2. 多層次 System One 決策引擎（Decision Engine）
-- **主力節點**: `https://clef.create360.ai/v1/systemone`（Clef Flash，50 秒逾時）
-- **備援節點**: `https://clef.aiurl.tw/v1/systemone`（自建 CPU 節點）
-- **雲端備援**: `https://api.typesafe.ai/v1/systemone`（TypeSafe Jev Cloud）
+- **Tier 0**: Google Gemini Decisions API（`gemini-decisions`，有設定 Gemini 金鑰時優先啟用）
+- **Tier 1**: TypeSafe Jev Cloud（`https://api.typesafe.ai/v1/systemone`，有設定 `JEV_API_KEY` 時啟用）
+- **Tier 2**: `https://clef.create360.ai/v1/systemone`（Clef Flash 主節點，50 秒逾時）
+- **Tier 3**: `https://clef.aiurl.tw/v1/systemone`（Clef 備援 CPU 節點）
 - 依據「工程深度與技術價值」嚴格評估每篇故事的適題度機率（Suitability Score），自動過濾商業行銷廣告、新手入門廢文與純活動公告。
 
 ### 3. 品質浮動制（Dynamic Quality-Driven Budget）
-- **篇數區間**: 預設 **6 ～ 9 篇**（依當日優質技術新聞多寡動態取捨）
+- **篇數區間**: 預設 **11 ～ 14 篇**（依當日優質技術新聞多寡動態取捨）
   - **品質門檻**: `decisionScore >= 0.50`
-  - **大新聞日**: 若高分好文多，上限收斂至 **9 篇**，兼顧資訊量與聽眾專注力。
-  - **技術清淡日**: 若達標篇數較少，自動挑選次高分後補至 **6 篇保底**，絕不硬塞劣質內容，確保單篇探討深度。
-- **來源多樣性上限（Curation Caps）**:
-  - Hacker News 最多 4 篇、其餘各來源最多 2～3 篇，保證跨社群多元觀點。
-- **容錯備援（Plan A Fallback）**:
-  - 若明確設定 `CLEF_ENABLED="false"`，系統自動回退至原始星期輪替排程（HN/Reddit 固定、GitHub/PH/Dev.to 依星期輪替）。
+  - **雙軌配額（Two-Tier Selection）**: Hacker News 核心主軌（保底 8 篇、目標 10 篇）+ 客座副來源最多 4 篇，兼顧深度與多樣性。
+- **停用決策模型**: 若明確設定 `CLEF_ENABLED="false"` 且未啟用其他決策層，系統會跳過評分並直接套用來源配額上限。
 
 ---
 
@@ -114,7 +111,7 @@ WebMCP 目前仍是實驗性功能。本機測試可在 Chrome 開啟 `chrome://
 
 ### Workflow 自動串接
 系統採用「產生文稿 → 自動觸發語音」的設計：
-1. **排程觸發 (Cron)**：每天固定時間 (00:30) 觸發 `PodcastScriptWorkflow`。
+1. **排程觸發 (Cron)**：每天固定時間（中文版 `30 0 * * *` = 00:30 UTC / 08:30 Taipei；英文版 `0 1 * * *` = 01:00 UTC / 09:00 Taipei）觸發 `PodcastScriptWorkflow`。
 2. **產生文稿**：抓取新聞、整理摘要、產生逐字稿，並存入 KV。
 3. **自動接續**：文稿完成後，**自動呼叫** `PodcastAudioWorkflow`。
 4. **產生語音**：根據逐字稿產出 MP3 並上傳至 R2。
@@ -168,17 +165,13 @@ cp worker/wrangler.example.jsonc worker/wrangler.jsonc
 
 ```jsonc
 {
-  "LLM_PRIMARY_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "LLM_PRIMARY_MODEL": "models/gemini-flash-latest",
-  "LLM_PRIMARY_THINKING_MODEL": "models/gemini-flash-latest",
+  "LLM_PRIMARY_BASE_URL": "https://llm.glsoft.ai/v1",
+  "LLM_PRIMARY_MODEL": "group/do",
+  "LLM_PRIMARY_THINKING_MODEL": "group/do",
 
-  "LLM_FALLBACK_1_BASE_URL": "https://api.groq.com/openai/v1/",
-  "LLM_FALLBACK_1_MODEL": "openai/gpt-oss-120b",
-  "LLM_FALLBACK_1_THINKING_MODEL": "openai/gpt-oss-120b",
-
-  "LLM_FALLBACK_2_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
-  "LLM_FALLBACK_2_MODEL": "models/gemini-flash-latest",
-  "LLM_FALLBACK_2_THINKING_MODEL": "models/gemini-flash-latest"
+  "LLM_FALLBACK_1_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "LLM_FALLBACK_1_MODEL": "gemini-3.8-flash",
+  "LLM_FALLBACK_1_THINKING_MODEL": "gemini-3.8-flash"
 }
 ```
 
@@ -228,10 +221,10 @@ npx wrangler tail daily-podcast-worker
 
 | 服務商 (Provider) | 設定值 (`TTS_PROVIDER`) | 必填變數 (Required Vars) | 說明 |
 | :--- | :--- | :--- | :--- |
-| **Gemini**（建議） | `gemini` | `GEMINI_TTS_API_SECRET` | 使用 Google Gemini 3.8 Flash-Lite TTS 產生中文語音（Fenrir／Leda）。 |
+| **Gemini**（預設） | `gemini`（或留空） | `GEMINI_TTS_API_SECRET`（選填 `GEMINI_TTS_FALLBACK_*_API_KEY`） | 預設語音合成服務，使用 Google Gemini 3.8 Flash-Lite TTS（`Sadaltager`／`Leda`）並支援多金鑰與代理端點容錯。 |
 | **OpenAI** | `openai` | `OPENAI_TTS_API_SECRET` (或 `OPENAI_API_SECRET`) | 使用 OpenAI TTS (alloy, echo, fable, onyx, nova, shimmer)。 |
 | **Minimax** | `minimax` | `TTS_API_ID`, `TTS_API_SECRET` | 使用 Minimax 語音模型。 |
-| **Gemini TTS**（預設） | `gemini`（或留空） | `GEMINI_TTS_API_KEY`（選填 `GEMINI_TTS_FALLBACK_*_API_KEY`） | 預設語音合成服務，使用自然對談音色並支援多組金鑰容錯。 |
+| **Edge TTS**（手動啟用） | `edge` | 無 | 僅在明確設定 `TTS_PROVIDER=edge` 時使用。 |
 
 ### Gemini TTS 設定範例
 
@@ -341,7 +334,7 @@ Secret，也不會自動部署。
 本地測試新聞來源抓取邏輯：
 ```bash
 # 測試所有來源 (不消耗 OpenAI額度，僅測試爬蟲)
-npx tsx tests/test-new-sources.mjs
+pnpm test:sources
 ```
 
 本地啟動開發伺服器：

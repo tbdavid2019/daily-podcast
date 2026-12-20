@@ -91,12 +91,14 @@ const jetbrainsMono = localFont({
   src: '../public/fonts/JetBrainsMono-Medium.woff2',
   variable: '--font-jetbrains-mono',
   display: 'swap',
+  preload: false,
 })
 
 const genJyuuGothic = localFont({
   src: '../public/fonts/GenJyuuGothic-Medium.woff2',
   variable: '--font-gen-jyuu-gothic',
   display: 'swap',
+  preload: false,
 })
 
 export default function RootLayout({

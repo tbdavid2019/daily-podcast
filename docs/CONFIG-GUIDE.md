@@ -26,23 +26,23 @@ Error: Too many API requests by single worker invocation.
 編輯 `config.ts`：
 
 ```typescript
-// 首頁顯示的天數 (建議 7-30 天)
-export const keepDays = 30
+// 首頁顯示的天數 (以分頁形式呈現)
+export const keepDays = 60
 
-// Sitemap 顯示的天數 (建議 365 天)
-export const sitemapDays = 365
+// RSS 保留天數 (提供最近 90 天 / 一季之最新節目)
+export const rssDays = 90
 
-// RSS 顯示的天數 (建議 10 天)
-export const rssDays = 10
+// Sitemap 永久收錄所有歷史集數（全量無天數上限）
+export const sitemapDays = Number.POSITIVE_INFINITY
 ```
 
 ### 設定說明
 
 | 設定項目        | 預設值 | 建議範圍  | 用途     | 說明                                 |
 | ------------- | ------ | --------- | -------- | ------------------------------------ |
-| `keepDays`    | 30 天  | 7-30 天   | 首頁顯示 | 直接影響首頁載入速度和 KV 讀取次數   |
-| `sitemapDays` | 365 天 | 90-365 天 | SEO 最佳化 | 不會在每次存取時觸發，可以設定較大值 |
-| `rssDays`     | 10 天  | 7-30 天   | Podcast 訂閱 | Podcast App 通常不需要太多歷史內容      |
+| `keepDays`    | 60 天  | 30-90 天  | 首頁顯示 | 搭配分頁與精簡 Catalog 索引，首頁正常僅需 1 次 KV 讀取 |
+| `sitemapDays` | 無上限 | 365 天-無上限 | SEO 最佳化 | 由日期索引產生，不影響日常首頁載入 |
+| `rssDays`     | 90 天  | 30-90 天  | Podcast 訂閱 | 搭配精簡 Catalog 索引重建，避免逐篇讀取完整 script |
 
 ### 建議設定方案
 
@@ -177,7 +177,7 @@ pnpm exec wrangler secret put --cwd worker LLM_FALLBACK_1_API_KEY
 | ---------------------- | ------------ | ------------------------------ | ---- |
 | `NEXTJS_ENV`           | 執行環境     | `production`                   | ✅   |
 | `NEXT_PUBLIC_BASE_URL` | 前端網站網域 | `https://podcast.david888.com` | ✅   |
-| `NEXT_STATIC_HOST`     | R2 CDN 網域  | `https://podcast.david888.com` | ✅   |
+| `NEXT_STATIC_HOST`     | R2 CDN 網域  | `https://r2.david888.com`      | ✅   |
 
 ### 環境變數用途說明
 
@@ -208,8 +208,8 @@ pnpm exec wrangler secret put --cwd worker LLM_FALLBACK_1_API_KEY
 #### `NEXT_STATIC_HOST`
 
 - **設定在**: Web 應用
-- **用途**：前端播放器組合音訊檔案完整 URL
-- **範例**: `https://podcast.david888.com`
+- **用途**：前端播放器與 RSS 組合音訊檔案完整 URL
+- **範例**: `https://r2.david888.com`
 - **組合方式**: `NEXT_STATIC_HOST + '/' + audio`
 
 ### 網域對應關係
@@ -219,13 +219,13 @@ pnpm exec wrangler secret put --cwd worker LLM_FALLBACK_1_API_KEY
 
 1. 前端網站: https://podcast.david888.com
    ├─ 環境變數: NEXT_PUBLIC_BASE_URL=https://podcast.david888.com
-   └─ 環境變數: NEXT_STATIC_HOST=https://podcast.david888.com
+   └─ 環境變數: NEXT_STATIC_HOST=https://r2.david888.com
 
 2. 後端 Worker: https://your-worker.workers.dev (⚠️ 保密)
    ├─ 環境變數: HACKER_NEWS_WORKER_URL=https://your-worker.workers.dev
-   └─ 環境變數: HACKER_NEWS_R2_BUCKET_URL=https://podcast.david888.com
+   └─ 環境變數: HACKER_NEWS_R2_BUCKET_URL=https://r2.david888.com
 
-3. R2 儲存：透過自訂網域 https://podcast.david888.com 存取
+3. R2 儲存：透過自訂網域 https://r2.david888.com 存取
 ```
 
 ### 如何設定環境變數
@@ -314,7 +314,7 @@ pnpx wrangler secret list
 
 ### AUDIO_SPEED 參數說明
 
-`AUDIO_SPEED` 控制所有 TTS 提供者的語音播放速度，讓你可以調整 Podcast 的節奏。
+`AUDIO_SPEED` 控制支援語速調整之 TTS 提供者（OpenAI、Minimax 與 Edge TTS；Gemini TTS 忽略此參數並固定使用自然語速），讓你可以調整 Podcast 的節奏。
 
 #### 設定位置
 
@@ -346,7 +346,7 @@ pnpx wrangler secret list
 | **Gemini TTS**（預設） | 否（固定自然語速） | `1.0` | 多組 API Key 自動故障轉移          |
 | **OpenAI TTS**  | ✅               | `1.3`  | 使用倍數格式（範圍 0.25-4.0）     |
 | **Minimax TTS** | ✅               | `1.1`  | 使用倍數格式                      |
-| **Edge TTS**（手動啟用） | ✅       | `10%`  | 僅在 `TTS_PROVIDER=edge` 時使用，採百分比格式（如 `10%`） |
+| **Edge TTS**（手動啟用） | ✅       | `+10%` | 僅在 `TTS_PROVIDER=edge` 時使用；支援百分比（如 `+10%`）或倍率自動轉換（如 `1.3` → `+30%`） |
 
 #### 修改語速步驟
 

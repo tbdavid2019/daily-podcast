@@ -1,6 +1,6 @@
 import { Podcast } from 'podcast'
 import { podcastOwner, rssDays } from '@/config'
-import { buildRssCacheKey, getArticleByDate, getEpisodeDates } from '@/lib/content'
+import { buildRssCacheKey, catalogEntryToArticle, getArticleByDate, getEpisodeCatalog, getEpisodeDates } from '@/lib/content'
 import { getBaseUrl } from '@/lib/discovery'
 import { getArticleTimestamp } from '@/lib/utils'
 import { EDGE_CACHE_CONTROL } from '@/lib/web-cache-policy'
@@ -194,12 +194,41 @@ export async function buildRssFeedResponse(env: RssFeedEnv, options: RssFeedOpti
     },
   })
 
-  const allEpisodeDates = await getEpisodeDates(env, options.variant)
-  const targetDates = allEpisodeDates.slice(0, rssDays)
+  // Prefer compact EpisodeCatalogIndex (1 KV read) instead of loading 90 full script JSON blobs.
+  // Only fall back to bounded getArticleByDate() reads for unseeded or missing dates.
+  const MAX_RSS_FALLBACK_SCRIPT_READS = 12
+  const catalog = await getEpisodeCatalog(env, options.variant)
+  const catalogByDate = new Map(catalog.entries.map(entry => [entry.date, entry]))
+  const targetDates = catalog.seeded && catalog.entries.length > 0
+    ? catalog.entries.slice(0, rssDays).map(entry => entry.date)
+    : (await getEpisodeDates(env, options.variant)).slice(0, rssDays)
 
-  const posts = (await Promise.all(
-    targetDates.map(day => getArticleByDate(env, day, options.variant)),
-  )).filter(Boolean) as Article[]
+  const missingDates = targetDates.filter(day => !catalogByDate.has(day))
+  const fallbackDates = missingDates.slice(0, MAX_RSS_FALLBACK_SCRIPT_READS)
+  const hasPartialCatalogFallback = missingDates.length > fallbackDates.length
+  const fallbackArticles = fallbackDates.length > 0
+    ? await Promise.all(fallbackDates.map(day => getArticleByDate(env, day, options.variant)))
+    : []
+  const fallbackByDate = new Map<string, Article>()
+  fallbackDates.forEach((day, idx) => {
+    const article = fallbackArticles[idx]
+    if (article) {
+      fallbackByDate.set(day, article)
+    }
+  })
+
+  const posts: Article[] = []
+  for (const day of targetDates) {
+    const entry = catalogByDate.get(day)
+    if (entry) {
+      posts.push(catalogEntryToArticle(entry, options.variant))
+      continue
+    }
+    const fallbackArticle = fallbackByDate.get(day)
+    if (fallbackArticle) {
+      posts.push(fallbackArticle)
+    }
+  }
 
   const { verifiedPosts, hasRecentPendingAudio, hasHeadError } = await checkRssPostsAudio(posts, env.HACKER_NEWS_R2)
   const rawStaticHost = (env.NEXT_STATIC_HOST || '').trim().replace(/\/+$/, '')
@@ -259,7 +288,7 @@ export async function buildRssFeedResponse(env: RssFeedEnv, options: RssFeedOpti
 
   try {
     await env.HACKER_NEWS_KV.put(rssCacheKey, xml, {
-      expirationTtl: (hasRecentPendingAudio || hasHeadError) ? RSS_CACHE_TTL_PENDING_SECONDS : RSS_CACHE_TTL_READY_SECONDS,
+      expirationTtl: (hasRecentPendingAudio || hasHeadError || hasPartialCatalogFallback) ? RSS_CACHE_TTL_PENDING_SECONDS : RSS_CACHE_TTL_READY_SECONDS,
     })
   }
   catch (error) {

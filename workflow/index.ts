@@ -51,6 +51,7 @@ import {
   parseStoryDedupeIndex,
   parseTopicArchiveIndex,
   STORY_CONTENT_CHECKPOINT_ROOT,
+  toCatalogStories,
   updateEpisodeIndexDates,
   updateRedditDedupeIndex,
   updateStoryDedupeIndex,
@@ -1006,7 +1007,7 @@ ${dossiersString}
               return articleToCatalogEntry({
                 date: pastDate,
                 title,
-                stories: [],
+                stories: Array.isArray(rawScript.stories) ? rawScript.stories : [],
                 podcastContent: firstPastLine,
                 blogContent: '',
                 introContent: rawScript.introContent || '',
@@ -1035,6 +1036,7 @@ ${dossiersString}
         }
       }
 
+      const compactStories = toCatalogStories(stories as Story[])
       const nextCatalogIndex = upsertEpisodeCatalogEntry(workingCatalog, {
         date: displayDate,
         title: resolvedCatalogTitle,
@@ -1042,6 +1044,7 @@ ${dossiersString}
         audio: basePodcastKey,
         updatedAt: getArticleTimestamp(displayDate, event.timestamp.getTime()),
         variant,
+        ...(compactStories ? { stories: compactStories } : {}),
       })
 
       await Promise.all([

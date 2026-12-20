@@ -792,6 +792,12 @@ export function updateEpisodeIndexDates(
   return Array.from(validDates).sort((a, b) => b.localeCompare(a))
 }
 
+export interface EpisodeCatalogStory {
+  title: string
+  url?: string
+  hackerNewsUrl?: string
+}
+
 export interface EpisodeCatalogEntry {
   date: string
   title: string
@@ -800,6 +806,40 @@ export interface EpisodeCatalogEntry {
   updatedAt: number
   variant: string
   audioDurationSec?: number
+  stories?: EpisodeCatalogStory[]
+}
+
+const MAX_CATALOG_STORIES = 20
+
+export function toCatalogStories(stories?: ReadonlyArray<{
+  title?: unknown
+  url?: unknown
+  hackerNewsUrl?: unknown
+}>): EpisodeCatalogStory[] | undefined {
+  if (!Array.isArray(stories) || stories.length === 0) {
+    return undefined
+  }
+  const compact: EpisodeCatalogStory[] = []
+  for (const item of stories) {
+    if (!item || typeof item !== 'object') {
+      continue
+    }
+    const title = typeof item.title === 'string' ? item.title.trim() : ''
+    if (!title) {
+      continue
+    }
+    const url = typeof item.url === 'string' && item.url.trim() ? item.url.trim() : undefined
+    const hackerNewsUrl = typeof item.hackerNewsUrl === 'string' && item.hackerNewsUrl.trim() ? item.hackerNewsUrl.trim() : undefined
+    compact.push({
+      title,
+      ...(url ? { url } : {}),
+      ...(hackerNewsUrl ? { hackerNewsUrl } : {}),
+    })
+    if (compact.length >= MAX_CATALOG_STORIES) {
+      break
+    }
+  }
+  return compact.length > 0 ? compact : undefined
 }
 
 export interface EpisodeCatalogIndex {
@@ -837,6 +877,7 @@ export function parseEpisodeCatalogIndex(value: unknown): EpisodeCatalogIndex {
       updatedAt,
       variant,
       audioDurationSec,
+      stories,
     } = raw as Record<string, unknown>
 
     if (
@@ -853,6 +894,7 @@ export function parseEpisodeCatalogIndex(value: unknown): EpisodeCatalogIndex {
     const normalizedVariant = typeof variant === 'string' && variant.trim()
       ? (variant === 'main' ? 'hacker-news' : variant.trim())
       : 'hacker-news'
+    const compactStories = toCatalogStories(Array.isArray(stories) ? stories : undefined)
 
     byDate.set(date, {
       date,
@@ -864,6 +906,7 @@ export function parseEpisodeCatalogIndex(value: unknown): EpisodeCatalogIndex {
       ...(typeof audioDurationSec === 'number' && Number.isFinite(audioDurationSec) && audioDurationSec >= 0
         ? { audioDurationSec }
         : {}),
+      ...(compactStories ? { stories: compactStories } : {}),
     })
   }
 
@@ -887,6 +930,7 @@ export function upsertEpisodeCatalogEntry(
   }
 
   const normalizedVariant = entry.variant === 'main' ? 'hacker-news' : (entry.variant || 'hacker-news')
+  const compactStories = toCatalogStories(entry.stories)
   const normalizedEntry: EpisodeCatalogEntry = {
     date: entry.date,
     title: entry.title,
@@ -897,6 +941,7 @@ export function upsertEpisodeCatalogEntry(
     ...(typeof entry.audioDurationSec === 'number' && Number.isFinite(entry.audioDurationSec) && entry.audioDurationSec >= 0
       ? { audioDurationSec: entry.audioDurationSec }
       : {}),
+    ...(compactStories ? { stories: compactStories } : {}),
   }
 
   const entries = parsed.entries.filter(existing => existing.date !== normalizedEntry.date)

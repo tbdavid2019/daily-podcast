@@ -24,6 +24,7 @@ import {
   MAX_TTS_SEGMENT_CHARS,
   parseEpisodeCatalogIndex,
   splitDialogueText,
+  toCatalogStories,
   upsertEpisodeCatalogEntry,
 } from './efficiency'
 import synthesize, { resolveTtsProvider } from './tts'
@@ -488,10 +489,12 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
         const resolvedUpdatedAt = getArticleTimestamp(displayDate, scriptData.generatedAt ?? event.timestamp.getTime())
         const nextAudioDurationSec = timingSummary?.audioDurationSec ?? scriptData.audioDurationSec
         const currentEntry = existingCatalog.entries.find(entry => entry.date === displayDate)
+        const compactStories = toCatalogStories(scriptData.stories)
         const shouldUpdateCatalog = !currentEntry
           || currentEntry.audio !== podcastKey
           || currentEntry.audioDurationSec !== nextAudioDurationSec
           || currentEntry.title !== resolvedTitle
+          || (!currentEntry.stories && Boolean(compactStories))
         if (shouldUpdateCatalog) {
           const nextCatalog = upsertEpisodeCatalogEntry(existingCatalog, {
             date: displayDate,
@@ -501,6 +504,7 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
             updatedAt: resolvedUpdatedAt,
             variant,
             ...(typeof nextAudioDurationSec === 'number' ? { audioDurationSec: nextAudioDurationSec } : {}),
+            ...(compactStories ? { stories: compactStories } : {}),
           })
           await this.env.HACKER_NEWS_KV.put(catalogKey, JSON.stringify(nextCatalog))
         }
