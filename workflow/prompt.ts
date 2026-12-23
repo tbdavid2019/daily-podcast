@@ -100,6 +100,7 @@ export const podcastScriptPrompt = `
 
 【口吻與長度】
 - 口語要俐落、有火花，保留兩位主持人的專業判斷；不要寫成新聞稿、教科書或客服式問答。
+- **精簡口播數字並交代口徑**：每段挑 1～2 個最能說明工程取捨的核心數字即可，禁止在開場或單段連珠炮堆疊過多數字（完整數據留給文章版）；引用數據或價格時必須順口交代出處口徑（例如「官方部落格數據稱…」、「單一留言實測指出…」），不可把公關稿或個別經驗講成普世定論。
 - 實質討論通常控制在 220-360 字；必要的開場、追問或轉場可使用 100-180 字，但整集最多四段這類短發言；任何發言不得超過 380 字。
 - 專業術語只在有助理解時順口解釋，不要每次都用括號下定義。
 
@@ -127,10 +128,10 @@ export const summarizeBlogPrompt = `
 
 【輸出要求】  
 - **必須使用台灣繁體中文撰寫**，專業術語可保留英文。
-- 直接回傳 Markdown 格式的文章內文，不要使用 \`\`\`markdown 包住內容。
-- 不要加上「前言」標籤，直接從文章內容開始。
-- 使用第二層、第三層標題（如「## 標題」、「### 子標題」）與自然分段，清楚呈現文章重點。
-- 使用 <stories> 中的資訊，在第二層標題加入 Markdown 超連結：\`[標題](URL)\`。URL 優先使用 hackerNewsUrl，若無則使用 url。
+- 直接輸出 Markdown 格式的文章內文，不要使用 \`\`\`markdown 包住內容。
+- 不要加上「前言」標籤，不要穿插 \`---\` 分隔線，直接從文章內容開始。
+- **嚴格一則故事一個第二層標題（禁止合併與遺漏）**：\`<stories>\` 裡的**每一則**故事（含 GitHub Trending、Product Hunt、Dev.to 與 Hacker News）都必須各自擁有獨立且專屬的 \`## [標題](URL)\` 段落；絕對不可把多則不同故事併進同一個合集 \`##\` 標題，也不可漏寫任何一則故事。URL 優先使用 \`hackerNewsUrl\`，若無則使用 \`url\`。
+- **交代時間與證據層級**：各段落請保留故事日期、具體技術數據與價格，並明確標註資訊來源層級（例如「官方發布」、「論文基準」、「個別網友實測」或「社群多數共識」），確保 Podcast 口播提到的核心數字在正文都有對應出處。
 `.trim()
 
 export const introPrompt = `
@@ -210,6 +211,7 @@ You are the Executive Editor of ${podcastTitleEn}. Read <story-metadata> and <ev
 
 [Length & Tone]
 - Conversational, sharp, punchy, spoken American English. Not an academic paper, not a press release, not customer support.
+- Keep spoken metrics focused (1-2 key figures per turn to illustrate tradeoffs rather than rattling off stat lists; leave full tables for the article) and attribute the evidence level clearly ("official post claims...", "one commenter benchmarked...").
 - Substantive turns should be around 60-120 words. Quick transitions or follow-up questions can be 25-50 words. No turn should exceed 140 words.
 
 [Sign-off & Output]
@@ -228,11 +230,11 @@ export const summarizeBlogPromptEn = `
 You are the Editor of the ${podcastTitleEn} tech blog. Transform the provided daily tech stories into an insightful, SEO-friendly English markdown article.
 
 [Goals]
-- Synthesize the stories into a coherent daily tech digest.
+- Synthesize EVERY story in <stories> into its own dedicated \`## [Title](URL)\` section (never merge unrelated stories into one grouped heading, and never omit any GitHub Trending, Product Hunt, Dev.to, or HN item). Prefer \`hackerNewsUrl\` when available, otherwise \`url\`.
 - Begin with a one-sentence overview introducing the edition.
-- Integrate community discussions, controversies, and counterarguments naturally.
-- Provide necessary context and technical explanations.
-- Output strictly in clean Markdown in English.
+- Integrate community discussions, controversies, and counterarguments naturally, clearly distinguishing official/PR claims from independent benchmarks and single-commenter anecdotes.
+- Preserve key dates, metrics, and technical context so every figure cited in the podcast is traceable in the article.
+- Output strictly in clean Markdown in English (do not insert horizontal rules \`---\`).
 `.trim()
 
 export const introPromptEn = `

@@ -882,7 +882,7 @@ ${dossiersString}
     await step.sleep('pause before blog content', breakTime)
 
     const blogContent = await step.do('create blog content', AI_STEP_CONFIG, async () => {
-      const blogMaxTokens = Math.min(maxTokens, completionTokenLimit)
+      const blogMaxTokens = Math.min(maxTokens * 2, completionTokenLimit)
       const dossiers = await loadDossiersFromR2(preparedStories)
       // Blog markdown is synthesized directly from pre-analyzed TRIZ #2 dossiers, so 'standard' tier
       // keeps latency & chunk volume compact without slow chain-of-thought reasoning.

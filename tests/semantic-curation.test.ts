@@ -5,6 +5,7 @@ import {
   applySemanticTopicDiversity,
   buildFallbackSemanticAnnotations,
   curateStoriesWithSemanticLlm,
+  orderStoriesForShowRhythm,
   parseSemanticCurationResponse,
 } from '../workflow/semantic-curation'
 import type { TopicArchiveIndex } from '../workflow/efficiency'
@@ -203,4 +204,28 @@ test('applySemanticTopicDiversity backfills exact deficit from overflow without 
   assert.equal(selected.length, 8)
   assert.equal(selected.filter(s => s.id?.startsWith('s')).length, 1)
   assert.ok(selected[0].id?.startsWith('f'))
+})
+
+test('orderStoriesForShowRhythm prevents consecutive AI pileups at the end and closes with non-AI story', () => {
+  const stories: Story[] = [
+    { id: '1', title: 'Starship Caught', source: 'hacker-news', decisionScore: 0.9 },
+    { id: '2', title: 'Bosch heat pump APIs', source: 'hacker-news', decisionScore: 0.85 },
+    { id: '3', title: 'Linux on Apple Silicon M1-M6', source: 'hacker-news', decisionScore: 0.82 },
+    { id: '4', title: 'Ask HN: Best book you read in 2026?', source: 'hacker-news', decisionScore: 0.78 },
+    { id: '5', title: 'Kimi K3.2 Flash LLM benchmarks', source: 'hacker-news', decisionScore: 0.76 },
+    { id: '6', title: 'Mistral Discovery AI models', source: 'hacker-news', decisionScore: 0.75 },
+    { id: '7', title: 'OpenRouter Verified ZDR for LLM APIs', source: 'hacker-news', decisionScore: 0.74 },
+    { id: '8', title: 'Gemini Neon agentic post-training', source: 'hacker-news', decisionScore: 0.73 },
+  ]
+
+  const ordered = orderStoriesForShowRhythm(stories)
+  assert.equal(ordered.length, stories.length)
+  assert.equal(ordered[0].id, '1')
+  assert.equal(ordered[ordered.length - 1].id, '4')
+  // Never 3 consecutive AI stories anywhere in the lineup
+  for (let i = 0; i <= ordered.length - 3; i++) {
+    const windowIsAllAi = [ordered[i], ordered[i + 1], ordered[i + 2]]
+      .every(s => /\b(?:llm|ai|openrouter|gemini)\b/i.test(s.title || ''))
+    assert.equal(windowIsAllAi, false, `Found 3 consecutive AI stories starting at index ${i}`)
+  }
 })

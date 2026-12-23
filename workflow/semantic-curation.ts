@@ -563,7 +563,66 @@ export function applySemanticTopicDiversity(
     selected.sort((a, b) => (b.decisionScore ?? 0) - (a.decisionScore ?? 0))
   }
 
-  return selected
+  return orderStoriesForShowRhythm(selected)
+}
+
+export function isAiCentricStory(story: Story): boolean {
+  const title = (story.title || '').toLowerCase()
+  return /\b(?:ai|llm|llms|gpt|claude|anthropic|openai|gemini|mistral|kimi|deepseek|openrouter|copilot|agent|agents|agentic|transformer|rag|mcp|tokenizer|inference|fine-tuning|moe)\b/i.test(title)
+}
+
+/**
+ * 調整節目編排節奏：保留第 1 名最高分故事領銜開場，中間交錯安排 AI 與非 AI 題材避免連續疲勞，
+ * 並優先保留一則非 AI／人文或趣味題材作為節目收尾。
+ */
+export function orderStoriesForShowRhythm(stories: readonly Story[]): Story[] {
+  if (stories.length < 4) {
+    return [...stories]
+  }
+
+  const opener = stories[0]
+  const rest = stories.slice(1)
+  const nonAiRest = rest.filter(story => !isAiCentricStory(story))
+  const aiRest = rest.filter(story => isAiCentricStory(story))
+
+  if (nonAiRest.length === 0 || aiRest.length === 0) {
+    return [...stories]
+  }
+
+  // Reserve the last non-AI story (preferring community/book/culture or lighter ending note) as closer
+  const closer = nonAiRest.pop()!
+  const remaining = rest.filter(story => story !== closer)
+
+  const ordered: Story[] = [opener]
+  let consecutiveAi = isAiCentricStory(opener) ? 1 : 0
+
+  while (remaining.length > 0) {
+    let pickIndex = 0
+    if (consecutiveAi >= 2) {
+      const nonAiIndex = remaining.findIndex(story => !isAiCentricStory(story))
+      if (nonAiIndex !== -1) {
+        pickIndex = nonAiIndex
+      }
+    }
+    else if (consecutiveAi === 0 && remaining.length >= 2) {
+      // Gently interleave when non-AI stories dominate early so AI topics don't bunch at the end
+      const aiCount = remaining.filter(isAiCentricStory).length
+      const nonAiCount = remaining.length - aiCount
+      if (aiCount > nonAiCount && isAiCentricStory(remaining[0]) === false) {
+        const aiIndex = remaining.findIndex(isAiCentricStory)
+        if (aiIndex !== -1) {
+          pickIndex = aiIndex
+        }
+      }
+    }
+
+    const [picked] = remaining.splice(pickIndex, 1)
+    ordered.push(picked)
+    consecutiveAi = isAiCentricStory(picked) ? consecutiveAi + 1 : 0
+  }
+
+  ordered.push(closer)
+  return ordered
 }
 
 /**
