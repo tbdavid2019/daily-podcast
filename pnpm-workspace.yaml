@@ -1,25 +1,30 @@
 packages:
   - .
 
-overrides:
-  css-what: 8.1.0
-  '@puppeteer/browsers': 3.2.6
-  basic-ftp@5.3.1: 6.2.1
-  cross-spawn@7.0.6: 7.1.1
-  glob@10.3.3: 10.5.0
-  glob@13.0.7: 14.0.6
-  katex@0.16.47: 0.18.2
-  minimatch@10.2.6: 11.0.10
-  minimatch@11.0.9: 11.0.10
-  postcss-selector-parser@6.0.10: 6.1.5
-  parse5@<8.1.1: ^8.1.1
-  postcss@<8.5.23: 8.5.32
-  terser@5.46.0: 5.51.3
-  tinypool@2.1.0: 2.1.2
-
 onlyBuiltDependencies:
   - esbuild
   - sharp
   - simple-git-hooks
   - unrs-resolver
   - workerd
+
+overrides:
+  '@puppeteer/browsers': 3.2.6
+  basic-ftp@5.3.1: 6.2.1
+  cross-spawn@7.0.6: 7.1.1
+  css-what: 8.1.0
+  domutils@<4.1.0: ^4.1.0
+  glob@10.3.3: 10.5.0
+  glob@13.0.7: 14.0.6
+  katex@0.16.47: 0.18.2
+  minimatch@10.2.6: 11.0.10
+  minimatch@11.0.9: 11.0.10
+  parse5@<8.1.1: ^8.1.1
+  postcss-selector-parser@6.0.10: 6.1.6
+  postcss@<8.5.23: 8.5.32
+  terser@5.46.0: 5.51.3
+  tinypool@2.1.0: 2.1.2
+
+patchedDependencies:
+  cheerio-select@2.1.0: patches/cheerio-select@2.1.0.patch
+  css-select@5.2.2: patches/css-select@5.2.2.patch
