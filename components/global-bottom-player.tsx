@@ -314,6 +314,7 @@ export function GlobalBottomPlayer() {
                   alt={currentEpisode.title}
                   width={40}
                   height={40}
+                  unoptimized
                   className="size-10 rounded-lg object-cover shadow-xs border border-zinc-200/80 dark:border-zinc-700/80 group-hover:scale-105 transition-transform"
                 />
                 {isPlaying && (

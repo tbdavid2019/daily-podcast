@@ -5,6 +5,9 @@ initOpenNextCloudflareForDev()
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   expireTime: 3600,
+  images: {
+    unoptimized: true,
+  },
   rewrites: () => [
     {
       source: '/blog.xml',

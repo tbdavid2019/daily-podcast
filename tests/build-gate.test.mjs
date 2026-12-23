@@ -36,6 +36,14 @@ describe('build gate configuration', () => {
     assert.doesNotMatch(nextConfig, /ignoreDuringBuilds\s*:\s*true/)
   })
 
+  it('serves static images unoptimized to avoid /_next/image failures with versioned query strings', async () => {
+    const nextConfig = await readFile(new URL('next.config.mjs', rootUrl), 'utf8')
+    const player = await readFile(new URL('components/global-bottom-player.tsx', rootUrl), 'utf8')
+
+    assert.match(nextConfig, /images:\s*\{[\s\S]*?unoptimized:\s*true/)
+    assert.match(player, /<Image[\s\S]*?unoptimized/)
+  })
+
   it('keeps generated and user-facing copy in Taiwanese terminology', async () => {
     const paths = [
       'workflow/prompt.ts',
