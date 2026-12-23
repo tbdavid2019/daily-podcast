@@ -41,6 +41,14 @@ Here is the classification:
   assert.equal(parsed.get(1)?.novelty, 0.92)
 })
 
+test('parseSemanticCurationResponse recovers complete objects from truncated JSON', () => {
+  const truncated = '{"items":[{"idx":0,"cluster":"zig-linker","repeatType":"fresh","novelty":0.9,"appeal":0.85},{"idx":1,"cluster":"sqlite-wal","repeatType":"fresh","novelty":0.8,"appeal":0.8},{"idx":2,"cluster":"cut-off'
+  const parsed = parseSemanticCurationResponse(truncated, 3)
+  assert.equal(parsed.size, 2)
+  assert.equal(parsed.get(0)?.cluster, 'zig-linker')
+  assert.equal(parsed.get(1)?.appeal, 0.8)
+})
+
 test('curateStoriesWithSemanticLlm suppresses multi-day saturated Claude flood even when titles share no keywords', async () => {
   const archive: TopicArchiveIndex = {
     version: 1,
@@ -179,8 +187,8 @@ test('applySemanticTopicDiversity backfills exact deficit from overflow without 
     { id: 'f7', title: 'Fresh Story 7', source: 'hacker-news', decisionScore: 0.79 },
   ]
   const annotations = buildFallbackSemanticAnnotations(stories, [
-    { date: '2026-12-22', episodeTitle: 'Repeated Drama', topics: ['Repeated Drama'] },
-    { date: '2026-12-21', episodeTitle: 'Repeated Drama', topics: ['Repeated Drama'] },
+    { date: '2026-12-22', episodeTitle: 'Repeated Drama', topics: [{ title: 'Repeated Drama' }] },
+    { date: '2026-12-21', episodeTitle: 'Repeated Drama', topics: [{ title: 'Repeated Drama' }] },
   ])
 
   const selected = applySemanticTopicDiversity(stories, annotations, {

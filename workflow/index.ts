@@ -76,7 +76,7 @@ import {
 } from './prompt'
 import { REDDIT_RSS_RATE_LIMIT_DELAY } from './reddit'
 import { parsePodcastScriptResponse, parseStoryDossiersById } from './script-parser'
-import { curateStoriesWithSemanticLlm } from './semantic-curation'
+import { curateStoriesWithSemanticLlmDetailed } from './semantic-curation'
 import { getAllStories, getContentFromReaderBatch, getHackerNewsStory } from './utils'
 
 interface Env extends CloudflareEnv {
@@ -451,11 +451,16 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
       await step.sleep('pause before semantic curation', breakTime)
     }
 
-    const stories = await step.do('semantic topic curation', DECISION_STEP_CONFIG, async () => {
+    const curationStep = await step.do('semantic topic curation', DECISION_STEP_CONFIG, async () => {
       if (isEnglish && !force) {
-        return scoredCandidates
+        return {
+          stories: scoredCandidates,
+          curatedBy: 'reused-zh' as const,
+          llmAnnotatedCount: 0,
+          totalCandidatesSent: scoredCandidates.length,
+        }
       }
-      return curateStoriesWithSemanticLlm(scoredCandidates, {
+      return curateStoriesWithSemanticLlmDetailed(scoredCandidates, {
         targetBudget: storyBudget,
         minBudget: minStoryBudget,
         maxBudget: maxStoryBudget,
@@ -470,6 +475,7 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
         streamCompletion: streamOpenAiChatCompletion,
       })
     })
+    const stories = curationStep.stories
 
     kvRequestLogger.checkpoint('after get all stories and curate')
 

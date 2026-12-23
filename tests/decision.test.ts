@@ -907,7 +907,7 @@ test('curateStoriesWithDecision remembers tripped failing tiers within the same 
   }
 })
 
-test('scoreStoriesWithDecision includes recent episode context in decision instructions when topicArchive is provided', async () => {
+test('scoreStoriesWithDecision keeps per-question instructions compact when topicArchive is provided', async () => {
   const mockStories: Story[] = [
     { id: 's1', title: 'Anthropic follow-up post', source: 'hacker-news' },
   ]
@@ -920,7 +920,7 @@ test('scoreStoriesWithDecision includes recent episode context in decision instr
     capturedInstructions = body.questions[qKey].instructions
     return new Response(JSON.stringify({
       model: 'clef-flash',
-      answers: { [qKey]: { type: 'noul', noul: 0.3 } },
+      answers: { [qKey]: { type: 'noul', noul: 0.8 } },
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
@@ -939,9 +939,8 @@ test('scoreStoriesWithDecision includes recent episode context in decision instr
       },
     })
     assert.equal(scored.length, 1)
-    assert.equal(scored[0].decisionScore, 0.3)
-    assert.match(capturedInstructions, /Recent episodes already covered:/)
-    assert.match(capturedInstructions, /2026-12-22 Anthropic Pretraining Ban/)
+    assert.equal(scored[0].decisionScore, 0.8)
+    assert.ok(capturedInstructions.length < 800, 'Decision instructions must stay compact for 4096-token models')
   }
   finally {
     globalThis.fetch = originalFetch

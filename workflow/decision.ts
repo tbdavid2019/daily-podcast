@@ -277,10 +277,15 @@ export interface CurateStoriesOptions {
   displayDate?: string
 }
 
+export interface RecentCoveredTopic {
+  title: string
+  summary?: string
+}
+
 export interface RecentCoveredEpisode {
   date: string
   episodeTitle: string
-  topics: string[]
+  topics: RecentCoveredTopic[]
 }
 
 export function extractRecentCoveredEpisodes(
@@ -298,19 +303,11 @@ export function extractRecentCoveredEpisodes(
     .map(entry => ({
       date: entry.date,
       episodeTitle: entry.episodeTitle,
-      topics: entry.topics.slice(0, 12).map(t => t.title),
+      topics: entry.topics.slice(0, 12).map(t => ({
+        title: t.title,
+        ...(t.summary && t.summary !== t.title ? { summary: t.summary.slice(0, 120) } : {}),
+      })),
     }))
-}
-
-function formatRecentEpisodesInstruction(recentEpisodes: readonly RecentCoveredEpisode[]): string {
-  if (recentEpisodes.length === 0) {
-    return ''
-  }
-  const lines = recentEpisodes.map((ep) => {
-    const topicsSummary = ep.topics.slice(0, 6).join(' | ')
-    return `${ep.date} (${ep.episodeTitle}): ${topicsSummary}`
-  })
-  return ` Recent episodes already covered: [${lines.join(' ; ')}]. If this story merely repeats, reacts to, or rehashes an ongoing controversy/topic already heavily covered in those recent episodes without a major new technical release or primary breakthrough, penalize its score (0.15-0.35) for topic diversity.`
 }
 
 export function isObituaryOrMemorial(title?: string): boolean {
@@ -344,8 +341,6 @@ export async function scoreStoriesWithDecision(
 
   const scoredStories: Story[] = []
   const minThreshold = options.minScoreThreshold ?? DEFAULT_SCORE_THRESHOLD
-  const recentEpisodes = extractRecentCoveredEpisodes(options.topicArchive, options.displayDate)
-  const recentHistoryHint = formatRecentEpisodesInstruction(recentEpisodes)
 
   const otherTiersEnabled = (
     (env.GEMINI_DECISION_ENABLED !== 'false' && Boolean(env.GEMINI_DECISION_API_KEY?.trim() || env.GEMINI_TTS_API_SECRET?.trim() || env.GEMINI_API_KEY?.trim()))
@@ -421,7 +416,7 @@ export async function scoreStoriesWithDecision(
 
         questions[qKey] = {
           type: 'noul',
-          instructions: `Rate the suitability of story ${safeId}: ${srcTag}"${cleanTitle}"${metaTag} for a premier daily hacker & tech news podcast (like Hacker News Daily in Traditional Chinese). High suitability (0.7-1.0): cutting-edge AI/LLM models, developer tooling, databases, open-source projects, system engineering, semiconductors & hardware architecture breakthroughs, critical cybersecurity incidents/CVEs, and hacker tech culture (strong community discussion/points reinforce relevance). Low suitability (0.0-0.4): obituaries/memorials, hiring/job ads, absolute beginner tutorials, pure marketing/commercial accessory promotions, or general non-tech news regardless of points.${recentHistoryHint}`,
+          instructions: `Rate the suitability of story ${safeId}: ${srcTag}"${cleanTitle}"${metaTag} for a premier daily hacker & tech news podcast (like Hacker News Daily in Traditional Chinese). High suitability (0.7-1.0): cutting-edge AI/LLM models, developer tooling, databases, open-source projects, system engineering, semiconductors & hardware architecture breakthroughs, critical cybersecurity incidents/CVEs, and hacker tech culture (strong community discussion/points reinforce relevance). Low suitability (0.0-0.4): obituaries/memorials, hiring/job ads, absolute beginner tutorials, pure marketing/commercial accessory promotions, or general non-tech news regardless of points.`,
         }
       }
 

@@ -12,6 +12,7 @@ export interface SemanticStoryAnnotation {
   cluster: string
   repeatType: SemanticRepeatType
   novelty: number
+  appeal: number
   reason?: string
 }
 
@@ -26,6 +27,7 @@ export interface SemanticCurationOptions extends CurateStoriesOptions {
   displayDate?: string
   maxFreshPerCluster?: number
   maxRepeatedPerCluster?: number
+  maxCandidatesForLlm?: number
   llmTimeoutMs?: number
   runLlm?: SemanticLlmRunner
   streamCompletion?: (options: {
@@ -38,33 +40,31 @@ export interface SemanticCurationOptions extends CurateStoriesOptions {
   }) => Promise<StreamedCompletionResult>
 }
 
-export const SEMANTIC_CURATION_SYSTEM_PROMPT = `
-You are the Managing Editor of a daily technology podcast ("DAVID888 Daily").
-Your job is to prevent listener fatigue caused by the same ongoing controversy, company PR saga, or meme dominating multiple consecutive days or consuming too many slots in a single episode.
-
-Given:
-1. RECENT_EPISODES: Topics and headlines already covered in the last 1-4 days.
-2. TODAY_CANDIDATES: Numbered candidate stories (idx, source, title, points, comments, decisionScore).
-
-For EVERY candidate idx (0..N-1), assign:
-- "idx": integer matching the candidate index.
-- "cluster": concise lowercase kebab-case topic/event slug (e.g., "anthropic-guardrail-backlash", "mistral-discovery", "nvidia-noca-sandbox").
-  CRITICAL: Group stories about the SAME underlying event, company controversy, or saga into the EXACT SAME "cluster" slug even when headlines share zero exact words (for example, "I can't give you that tokenizer", "Opus 5.6 safeguards blocked genealogy", "Ask HN: Where to move after Claude Code", and "Anthropic pretraining ban" all belong to the same cluster).
-- "repeatType":
-  - "saturated_rehash": Rehashes, opinion posts, rants, migration threads, or minor follow-ups to a controversy/topic already heavily covered in RECENT_EPISODES without a major new technical release.
-  - "followup_breakthrough": Related to a recently mentioned company/project, BUT introduces a genuinely distinct primary technical release, major benchmark, or unrelated engineering milestone.
-  - "fresh": Distinct topic not heavily covered in RECENT_EPISODES.
-- "novelty": float 0.0 to 1.0.
-  - 0.05-0.30 for "saturated_rehash" (listener fatigue risk; should be suppressed or at most 1 brief item if essential).
-  - 0.55-0.80 for "followup_breakthrough".
-  - 0.70-1.00 for high-value "fresh" stories across engineering, systems, open source, security, science, and hardware.
-
-Output ONLY valid JSON in this exact shape (no markdown commentary outside JSON):
-{
-  "items": [
-    { "idx": 0, "cluster": "example-slug", "repeatType": "fresh", "novelty": 0.9 }
-  ]
+export interface SemanticCurationResult {
+  stories: Story[]
+  curatedBy: 'llm' | 'fallback'
+  llmAnnotatedCount: number
+  totalCandidatesSent: number
 }
+
+export const SEMANTIC_CURATION_SYSTEM_PROMPT = `
+You are the Managing Editor of "DAVID888 Daily", a premier Traditional Chinese tech & hacker podcast.
+Your job is to select a FRESH, HIGH-ENGAGEMENT, FUN, and TECHNICALLY DEEP daily lineup while ruthlessly preventing listener fatigue from multi-day drama/PR loops.
+
+Evaluate EVERY candidate idx (0..N-1) across four editorial dimensions:
+1. Freshness vs. RECENT_EPISODES (last 1-4 days):
+   - "cluster": concise lowercase kebab-case event/topic slug. Group stories about the SAME underlying event, company controversy, or product release into the EXACT SAME "cluster" slug even when headlines share zero exact words (e.g. "I can't give you that tokenizer", "Opus 5.6 safeguards blocked genealogy", "Ask HN: Where to move after Claude Code", and "Anthropic pretraining ban" are ALL the same cluster).
+   - "repeatType":
+     * "saturated_rehash": Opinions, rants, migration threads, or follow-ups to a controversy/storyline already covered in RECENT_EPISODES without a major new technical release.
+     * "followup_breakthrough": Same company/project as recent days, BUT brings a genuinely distinct major technical milestone or unrelated engineering launch.
+     * "fresh": Distinct topic not covered in RECENT_EPISODES.
+   - "novelty": 0.0-1.0 (0.05-0.25 for saturated_rehash, 0.55-0.80 for followup_breakthrough, 0.70-1.00 for fresh).
+2. Community Heat & Discussion Depth & Listener Fun ("appeal": 0.0-1.0):
+   - High "appeal" (0.75-1.0): high points/comments signaling rich technical debate, surprising hacks, reverse engineering, systems/database/kernel/hardware breakthroughs, critical security CVEs, clever Show HNs, or genuinely fun/fascinating science & tech stories that make great audio storytelling.
+   - Low "appeal" (0.10-0.45): repetitive corporate drama rants, shallow promotional posts, meta-complaints ("can we have a non-AI page"), or dry routine announcements.
+
+Output ONLY valid JSON (no prose, no markdown outside JSON):
+{"items":[{"idx":0,"cluster":"slug","repeatType":"fresh","novelty":0.9,"appeal":0.85}]}
 `.trim()
 
 function normalizeClusterSlug(raw: unknown, fallbackIdx: number): string {
@@ -103,6 +103,9 @@ function stripJsonCodeFences(rawText: string): string {
     if (afterStart !== -1 && fenceEnd !== -1) {
       return trimmed.slice(afterStart + 1, fenceEnd).trim()
     }
+    if (afterStart !== -1) {
+      return trimmed.slice(afterStart + 1).trim()
+    }
   }
   const firstBrace = trimmed.indexOf('{')
   const lastBrace = trimmed.lastIndexOf('}')
@@ -110,6 +113,57 @@ function stripJsonCodeFences(rawText: string): string {
     return trimmed.slice(firstBrace, lastBrace + 1)
   }
   return trimmed
+}
+
+function recoverTruncatedJsonObjects(raw: string): unknown[] {
+  const objects: unknown[] = []
+  let depth = 0
+  let inString = false
+  let escapeNext = false
+  let startIdx = -1
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (escapeNext) {
+      escapeNext = false
+      continue
+    }
+    if (ch === '\\' && inString) {
+      escapeNext = true
+      continue
+    }
+    if (ch === '"') {
+      inString = !inString
+      continue
+    }
+    if (inString) {
+      continue
+    }
+    if (ch === '{') {
+      if (depth === 0 || (depth === 1 && raw.slice(0, i).includes('"items"'))) {
+        startIdx = i
+      }
+      depth += 1
+    }
+    else if (ch === '}') {
+      depth -= 1
+      if (startIdx !== -1 && (depth === 0 || (depth === 1 && raw.slice(0, startIdx).includes('"items"')))) {
+        const candidate = raw.slice(startIdx, i + 1)
+        try {
+          const parsed = JSON.parse(candidate) as Record<string, unknown>
+          if (parsed && typeof parsed === 'object' && typeof parsed.idx === 'number') {
+            objects.push(parsed)
+          }
+        }
+        catch {
+          // ignore malformed fragment
+        }
+        startIdx = -1
+      }
+    }
+  }
+
+  return objects
 }
 
 export function parseSemanticCurationResponse(
@@ -121,19 +175,20 @@ export function parseSemanticCurationResponse(
     return annotations
   }
 
-  let parsed: unknown
+  const cleaned = stripJsonCodeFences(rawText)
+  let rawItems: unknown[] = []
+
   try {
-    parsed = JSON.parse(stripJsonCodeFences(rawText))
+    const parsed: unknown = JSON.parse(cleaned)
+    rawItems = Array.isArray(parsed)
+      ? parsed
+      : (parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items))
+          ? (parsed as { items: unknown[] }).items
+          : []
   }
   catch {
-    return annotations
+    rawItems = recoverTruncatedJsonObjects(cleaned)
   }
-
-  const rawItems = Array.isArray(parsed)
-    ? parsed
-    : (parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items))
-        ? (parsed as { items: unknown[] }).items
-        : []
 
   for (const item of rawItems) {
     if (!item || typeof item !== 'object') {
@@ -145,12 +200,14 @@ export function parseSemanticCurationResponse(
       continue
     }
     const repeatType = normalizeRepeatType(record.repeatType)
-    const defaultNovelty = repeatType === 'saturated_rehash' ? 0.25 : 0.75
+    const defaultNovelty = repeatType === 'saturated_rehash' ? 0.20 : 0.75
+    const defaultAppeal = repeatType === 'saturated_rehash' ? 0.35 : 0.70
     annotations.set(idx, {
       idx,
       cluster: normalizeClusterSlug(record.cluster, idx),
       repeatType,
       novelty: clampScore(record.novelty, defaultNovelty),
+      appeal: clampScore(record.appeal, defaultAppeal),
       ...(typeof record.reason === 'string' && record.reason.trim() ? { reason: record.reason.trim().slice(0, 160) } : {}),
     })
   }
@@ -158,10 +215,22 @@ export function parseSemanticCurationResponse(
   return annotations
 }
 
+function computeCommunitySignalBonus(story: Story): number {
+  const points = story.score ?? story.upvotes ?? story.votes ?? story.stars ?? 0
+  const comments = story.comments ?? 0
+  // Log-scaled normalized community heat + discussion depth in [0, 1]
+  const heat = points > 0 ? Math.min(1, Math.log10(points + 1) / 3.4) : 0.35
+  const depth = comments > 0 ? Math.min(1, Math.log10(comments + 1) / 2.8) : 0.30
+  return Number((heat * 0.5 + depth * 0.5).toFixed(4))
+}
+
 function buildRecentKeywordSet(recentEpisodes: readonly RecentCoveredEpisode[]): Map<string, number> {
   const keywordDays = new Map<string, Set<string>>()
   for (const episode of recentEpisodes) {
-    const text = `${episode.episodeTitle} ${episode.topics.join(' ')}`
+    const topicText = episode.topics
+      .map(t => `${t.title} ${t.summary || ''}`)
+      .join(' ')
+    const text = `${episode.episodeTitle} ${topicText}`
     for (const kw of extractKeywords(text)) {
       const lower = kw.toLowerCase()
       if (lower.length < 4) {
@@ -238,15 +307,45 @@ export function buildFallbackSemanticAnnotations(
     }
 
     const isSaturated = maxRecentDays >= 2 || (matchedMultiDayKeywords >= 1 && maxRecentDays >= 1)
+    const communityBonus = computeCommunitySignalBonus(stories[idx])
     annotations.set(idx, {
       idx,
       cluster: matchedCluster,
       repeatType: isSaturated ? 'saturated_rehash' : 'fresh',
       novelty: isSaturated ? 0.25 : 0.75,
+      appeal: isSaturated ? Math.min(0.45, communityBonus) : communityBonus,
     })
   }
 
   return annotations
+}
+
+function selectCandidatesForLlm(stories: readonly Story[], maxCandidates: number): Story[] {
+  if (stories.length <= maxCandidates) {
+    return [...stories]
+  }
+  const scored = stories.map(story => ({
+    story,
+    preRank: clampScore(story.decisionScore, 0.5) * 0.7 + computeCommunitySignalBonus(story) * 0.3,
+  }))
+  const hn = scored
+    .filter(item => item.story.source === 'hacker-news')
+    .sort((a, b) => b.preRank - a.preRank)
+  const secondary = scored
+    .filter(item => item.story.source !== 'hacker-news')
+    .sort((a, b) => b.preRank - a.preRank)
+
+  const secondaryQuota = Math.min(secondary.length, Math.max(8, Math.floor(maxCandidates * 0.28)))
+  const hnQuota = Math.min(hn.length, maxCandidates - secondaryQuota)
+  const chosen = [
+    ...hn.slice(0, hnQuota).map(i => i.story),
+    ...secondary.slice(0, secondaryQuota).map(i => i.story),
+  ]
+  if (chosen.length < maxCandidates) {
+    const remainingHn = hn.slice(hnQuota, hnQuota + (maxCandidates - chosen.length)).map(i => i.story)
+    chosen.push(...remainingHn)
+  }
+  return chosen
 }
 
 function buildSemanticCurationPrompt(
@@ -256,7 +355,9 @@ function buildSemanticCurationPrompt(
 ): string {
   const recentSection = recentEpisodes.length > 0
     ? recentEpisodes.map((ep) => {
-        const topicsList = ep.topics.slice(0, 10).map(t => `  - ${t}`).join('\n')
+        const topicsList = ep.topics.slice(0, 8).map(t =>
+          t.summary ? `  - ${t.title} (${t.summary})` : `  - ${t.title}`,
+        ).join('\n')
         return `- ${ep.date}: ${ep.episodeTitle}\n${topicsList}`
       }).join('\n')
     : '(No recent episodes recorded)'
@@ -266,7 +367,7 @@ function buildSemanticCurationPrompt(
     return {
       idx,
       source: story.source || 'unknown',
-      title: (story.title || '').slice(0, 220),
+      title: (story.title || '').slice(0, 200),
       ...(typeof points === 'number' && Number.isFinite(points) ? { points } : {}),
       ...(typeof story.comments === 'number' && Number.isFinite(story.comments) ? { comments: story.comments } : {}),
       decisionScore: typeof story.decisionScore === 'number' ? Number(story.decisionScore.toFixed(3)) : 0.5,
@@ -277,7 +378,7 @@ function buildSemanticCurationPrompt(
     displayDate ? `TODAY_DATE: ${displayDate}` : '',
     `RECENT_EPISODES (last ${recentEpisodes.length} days):\n${recentSection}`,
     `TODAY_CANDIDATES (${candidatesPayload.length} stories):\n${JSON.stringify(candidatesPayload)}`,
-    'Analyze ALL candidates above and return ONLY the JSON object with "items" for every idx.',
+    'Return ONLY valid JSON {"items":[...]} covering every idx.',
   ].filter(Boolean).join('\n\n')
 }
 
@@ -302,23 +403,25 @@ export function applySemanticTopicDiversity(
 
   const candidates: AnnotatedCandidate[] = scoredStories.map((story, idx) => {
     const baseScore = clampScore(story.decisionScore, 0.5)
+    const communitySignal = computeCommunitySignalBonus(story)
     const annotation = annotations.get(idx) || {
       idx,
       cluster: `story-${idx}`,
       repeatType: 'fresh',
       novelty: baseScore,
+      appeal: communitySignal,
     }
 
     let adjustedScore: number
     if (annotation.repeatType === 'saturated_rehash') {
       // Strongly demote multi-day saturated rehashes so fresh stories lead the episode
-      adjustedScore = Number((baseScore * 0.45 * (0.35 + 0.65 * annotation.novelty)).toFixed(4))
+      adjustedScore = Number((baseScore * 0.35 * (0.30 + 0.70 * annotation.novelty) + annotation.appeal * 0.10).toFixed(4))
     }
     else if (annotation.repeatType === 'followup_breakthrough') {
-      adjustedScore = Number((baseScore * 0.65 + annotation.novelty * 0.35).toFixed(4))
+      adjustedScore = Number((baseScore * 0.40 + annotation.novelty * 0.25 + annotation.appeal * 0.25 + communitySignal * 0.10).toFixed(4))
     }
     else {
-      adjustedScore = Number((baseScore * 0.55 + annotation.novelty * 0.45).toFixed(4))
+      adjustedScore = Number((baseScore * 0.35 + annotation.novelty * 0.30 + annotation.appeal * 0.25 + communitySignal * 0.10).toFixed(4))
     }
 
     return {
@@ -331,7 +434,6 @@ export function applySemanticTopicDiversity(
     }
   })
 
-  // Sort by adjusted score descending so best representatives of each cluster are considered first
   candidates.sort((a, b) => b.adjustedScore - a.adjustedScore)
 
   const clusterCounts = new Map<string, number>()
@@ -344,8 +446,8 @@ export function applySemanticTopicDiversity(
 
     let clusterCap = maxFreshPerCluster
     if (repeatType === 'saturated_rehash') {
-      // Suppress pure low-novelty saturated rants completely in primary pool; allow at most 1 if notable
-      clusterCap = novelty < 0.30 ? 0 : maxRepeatedPerCluster
+      // Suppress low-novelty saturated rehashes completely in primary pool; allow at most 1 if notable
+      clusterCap = novelty < 0.35 ? 0 : maxRepeatedPerCluster
     }
 
     if (currentCount < clusterCap) {
@@ -436,7 +538,6 @@ export function applySemanticTopicDiversity(
       }
     }
 
-    // Phase 1: satisfy HN floor from overflow HN stories
     if (currentHn < targetHnFloor) {
       for (const item of overflowPool) {
         if (currentHn >= targetHnFloor) {
@@ -448,7 +549,6 @@ export function applySemanticTopicDiversity(
       }
     }
 
-    // Phase 2: satisfy overall minBudget while respecting source caps
     if (selected.length < targetFloor) {
       for (const item of overflowPool) {
         if (selected.length >= targetFloor) {
@@ -467,36 +567,43 @@ export function applySemanticTopicDiversity(
 }
 
 /**
- * 使用語意 LLM 進行單集事件聚類與跨天疲勞冷卻篩選，並結合決定性配額防線防止單一事件洗版
+ * 使用語意 LLM 進行單集事件聚類、跨天疲勞冷卻，以及新鮮度／熱度／討論深度／樂趣綜合評選，
+ * 並結合決定性配額防線防止單一事件洗版；回傳挑選結果與執行診斷資訊。
  */
-export async function curateStoriesWithSemanticLlm(
+export async function curateStoriesWithSemanticLlmDetailed(
   stories: readonly Story[],
   options: SemanticCurationOptions = {},
-): Promise<Story[]> {
+): Promise<SemanticCurationResult> {
   if (!stories.length) {
-    return []
+    return {
+      stories: [],
+      curatedBy: 'fallback',
+      llmAnnotatedCount: 0,
+      totalCandidatesSent: 0,
+    }
   }
 
+  const candidatePool = selectCandidatesForLlm(stories, options.maxCandidatesForLlm ?? 32)
   const recentEpisodes = extractRecentCoveredEpisodes(options.topicArchive, options.displayDate, 4)
-  const fallbackAnnotations = buildFallbackSemanticAnnotations(stories, recentEpisodes)
+  const fallbackAnnotations = buildFallbackSemanticAnnotations(candidatePool, recentEpisodes)
   let llmAnnotations = new Map<number, SemanticStoryAnnotation>()
 
   if (options.runLlm && options.streamCompletion) {
     try {
-      const prompt = buildSemanticCurationPrompt(stories, recentEpisodes, options.displayDate)
+      const prompt = buildSemanticCurationPrompt(candidatePool, recentEpisodes, options.displayDate)
       const { text } = await options.runLlm('semantic topic curation', 'standard', (config, model) =>
         options.streamCompletion!({
           config,
           model,
           system: SEMANTIC_CURATION_SYSTEM_PROMPT,
           prompt,
-          maxOutputTokens: 4096,
+          maxOutputTokens: 8192,
           timeoutMs: options.llmTimeoutMs ?? 45_000,
         }))
 
-      llmAnnotations = parseSemanticCurationResponse(text, stories.length)
+      llmAnnotations = parseSemanticCurationResponse(text, candidatePool.length)
       console.info('[Semantic Curation] LLM classified candidates', {
-        totalCandidates: stories.length,
+        totalCandidates: candidatePool.length,
         annotatedCount: llmAnnotations.size,
         recentEpisodesCount: recentEpisodes.length,
       })
@@ -506,16 +613,15 @@ export async function curateStoriesWithSemanticLlm(
     }
   }
 
-  // Merge LLM annotations with fallback safety net for any missing items or missed multi-day keyword repeats
+  const curatedBy: 'llm' | 'fallback' = llmAnnotations.size > 0 ? 'llm' : 'fallback'
   const merged = new Map<number, SemanticStoryAnnotation>()
-  for (let idx = 0; idx < stories.length; idx++) {
+  for (let idx = 0; idx < candidatePool.length; idx++) {
     const llmItem = llmAnnotations.get(idx)
     const fallbackItem = fallbackAnnotations.get(idx)!
     if (!llmItem) {
       merged.set(idx, fallbackItem)
       continue
     }
-    // If LLM classified it fresh but deterministic history clearly shows >=2 days overlap AND low score, keep conservative repeat flag
     const repeatType = (llmItem.repeatType === 'fresh' && fallbackItem.repeatType === 'saturated_rehash' && llmItem.novelty < 0.7)
       ? 'saturated_rehash'
       : llmItem.repeatType
@@ -525,12 +631,27 @@ export async function curateStoriesWithSemanticLlm(
     })
   }
 
-  const curated = applySemanticTopicDiversity(stories, merged, options)
+  const curated = applySemanticTopicDiversity(candidatePool, merged, options)
   console.info('[Semantic Curation] Final selection summary', {
-    inputCandidates: stories.length,
+    curatedBy,
+    llmAnnotatedCount: llmAnnotations.size,
+    inputCandidates: candidatePool.length,
     outputStories: curated.length,
     topTitle: curated[0]?.title,
     topScore: curated[0]?.decisionScore,
   })
-  return curated
+  return {
+    stories: curated,
+    curatedBy,
+    llmAnnotatedCount: llmAnnotations.size,
+    totalCandidatesSent: candidatePool.length,
+  }
+}
+
+export async function curateStoriesWithSemanticLlm(
+  stories: readonly Story[],
+  options: SemanticCurationOptions = {},
+): Promise<Story[]> {
+  const result = await curateStoriesWithSemanticLlmDetailed(stories, options)
+  return result.stories
 }
