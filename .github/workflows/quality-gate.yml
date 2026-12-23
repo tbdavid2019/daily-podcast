@@ -7,13 +7,14 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: quality-gate-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -69,3 +70,73 @@ jobs:
 
       - name: Bundle generation Worker
         run: pnpm exec wrangler deploy --cwd worker --dry-run
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: verify
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Check Cloudflare deployment credentials
+        id: cf-auth
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER_WRANGLER_JSONC: ${{ secrets.WORKER_WRANGLER_JSONC }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "worker_configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::CLOUDFLARE_API_TOKEN secret is not configured; skipping Cloudflare deployment."
+            {
+              echo "### Cloudflare Deployment Skipped"
+              echo ""
+              echo "Add \`CLOUDFLARE_API_TOKEN\` in repository secrets to enable automatic deployment on push to \`main\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            if [ -n "$WORKER_WRANGLER_JSONC" ]; then
+              echo "worker_configured=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "worker_configured=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::WORKER_WRANGLER_JSONC secret is not set; skipping daily-podcast-worker deployment."
+            fi
+          fi
+
+      - name: Install pnpm
+        if: steps.cf-auth.outputs.configured == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        if: steps.cf-auth.outputs.configured == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.cf-auth.outputs.configured == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Deploy Web Worker
+        if: steps.cf-auth.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '379570860738dd1757ba7f67ef2bdffe' }}
+        run: pnpm run deploy
+
+      - name: Deploy Generation Worker
+        if: steps.cf-auth.outputs.configured == 'true' && steps.cf-auth.outputs.worker_configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '379570860738dd1757ba7f67ef2bdffe' }}
+          WORKER_WRANGLER_JSONC: ${{ secrets.WORKER_WRANGLER_JSONC }}
+        run: |
+          umask 077
+          printf '%s' "$WORKER_WRANGLER_JSONC" > worker/wrangler.jsonc
+          trap 'rm -f worker/wrangler.jsonc' EXIT
+          pnpm run deploy:worker
