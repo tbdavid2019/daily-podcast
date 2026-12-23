@@ -11,6 +11,7 @@ import {
   normalizeSystemOneEndpoint,
   parseDecisionTimeoutMs,
   resolveDecisionTiers,
+  scoreStoriesWithDecision,
 } from '../workflow/decision'
 import type { Story } from '../workflow/types'
 
@@ -900,6 +901,47 @@ test('curateStoriesWithDecision remembers tripped failing tiers within the same 
       'https://clef.aiurl.tw/v1/systemone',
       'https://clef.aiurl.tw/v1/systemone',
     ])
+  }
+  finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('scoreStoriesWithDecision includes recent episode context in decision instructions when topicArchive is provided', async () => {
+  const mockStories: Story[] = [
+    { id: 's1', title: 'Anthropic follow-up post', source: 'hacker-news' },
+  ]
+  let capturedInstructions = ''
+  const originalFetch = globalThis.fetch
+
+  globalThis.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(init?.body as string)
+    const qKey = Object.keys(body.questions)[0]
+    capturedInstructions = body.questions[qKey].instructions
+    return new Response(JSON.stringify({
+      model: 'clef-flash',
+      answers: { [qKey]: { type: 'noul', noul: 0.3 } },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
+
+  try {
+    const scored = await scoreStoriesWithDecision(mockStories, { CLEF_ENABLED: 'true' }, {
+      displayDate: '2026-12-23',
+      topicArchive: {
+        version: 1,
+        entries: [
+          {
+            date: '2026-12-22',
+            episodeTitle: '2026-12-22 Anthropic Pretraining Ban',
+            topics: [{ title: 'Anthropic Guardrails', keywords: ['Anthropic'], summary: 'Ban' }],
+          },
+        ],
+      },
+    })
+    assert.equal(scored.length, 1)
+    assert.equal(scored[0].decisionScore, 0.3)
+    assert.match(capturedInstructions, /Recent episodes already covered:/)
+    assert.match(capturedInstructions, /2026-12-22 Anthropic Pretraining Ban/)
   }
   finally {
     globalThis.fetch = originalFetch

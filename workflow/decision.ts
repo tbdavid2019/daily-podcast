@@ -1,3 +1,4 @@
+import type { TopicArchiveIndex } from './efficiency'
 import type { Story } from './types'
 
 export interface SystemOneNoulQuestion {
@@ -272,6 +273,44 @@ export interface CurateStoriesOptions {
   timeoutMs?: number
   overallTimeoutMs?: number
   delayBetweenBatchesMs?: number
+  topicArchive?: TopicArchiveIndex
+  displayDate?: string
+}
+
+export interface RecentCoveredEpisode {
+  date: string
+  episodeTitle: string
+  topics: string[]
+}
+
+export function extractRecentCoveredEpisodes(
+  topicArchive?: TopicArchiveIndex,
+  displayDate?: string,
+  maxDays = 4,
+): RecentCoveredEpisode[] {
+  if (!topicArchive?.entries?.length) {
+    return []
+  }
+
+  return topicArchive.entries
+    .filter(entry => !displayDate || entry.date < displayDate)
+    .slice(0, maxDays)
+    .map(entry => ({
+      date: entry.date,
+      episodeTitle: entry.episodeTitle,
+      topics: entry.topics.slice(0, 12).map(t => t.title),
+    }))
+}
+
+function formatRecentEpisodesInstruction(recentEpisodes: readonly RecentCoveredEpisode[]): string {
+  if (recentEpisodes.length === 0) {
+    return ''
+  }
+  const lines = recentEpisodes.map((ep) => {
+    const topicsSummary = ep.topics.slice(0, 6).join(' | ')
+    return `${ep.date} (${ep.episodeTitle}): ${topicsSummary}`
+  })
+  return ` Recent episodes already covered: [${lines.join(' ; ')}]. If this story merely repeats, reacts to, or rehashes an ongoing controversy/topic already heavily covered in those recent episodes without a major new technical release or primary breakthrough, penalize its score (0.15-0.35) for topic diversity.`
 }
 
 export function isObituaryOrMemorial(title?: string): boolean {
@@ -283,10 +322,10 @@ export function isObituaryOrMemorial(title?: string): boolean {
 }
 
 /**
- * 依據決策模型對候選故事進行批次評分與篩選
+ * 依據決策模型對候選故事進行批次評分（回傳全體候選與分數，供後續語意聚類與雙軌挑選使用）
  * 採保守分批策略（預設每批 12 篇），避免擠爆模型上下文視窗（4096 tokens）與保護自架 CPU 節點
  */
-export async function curateStoriesWithDecision(
+export async function scoreStoriesWithDecision(
   stories: readonly Story[],
   env: DecisionEnv,
   options: CurateStoriesOptions = {},
@@ -305,6 +344,8 @@ export async function curateStoriesWithDecision(
 
   const scoredStories: Story[] = []
   const minThreshold = options.minScoreThreshold ?? DEFAULT_SCORE_THRESHOLD
+  const recentEpisodes = extractRecentCoveredEpisodes(options.topicArchive, options.displayDate)
+  const recentHistoryHint = formatRecentEpisodesInstruction(recentEpisodes)
 
   const otherTiersEnabled = (
     (env.GEMINI_DECISION_ENABLED !== 'false' && Boolean(env.GEMINI_DECISION_API_KEY?.trim() || env.GEMINI_TTS_API_SECRET?.trim() || env.GEMINI_API_KEY?.trim()))
@@ -329,7 +370,7 @@ export async function curateStoriesWithDecision(
     const batches = chunkArray(candidateStories, batchSize)
     const trippedTiers = new Set<string>()
 
-    console.info(`[Decision] Curating ${candidateStories.length} stories across ${batches.length} batch(es) of max ${batchSize}, budget: ${overallTimeoutMs}ms`)
+    console.info(`[Decision] Scoring ${candidateStories.length} stories across ${batches.length} batch(es) of max ${batchSize}, budget: ${overallTimeoutMs}ms`)
 
     for (let bIndex = 0; bIndex < batches.length; bIndex++) {
       const batch = batches[bIndex]
@@ -380,7 +421,7 @@ export async function curateStoriesWithDecision(
 
         questions[qKey] = {
           type: 'noul',
-          instructions: `Rate the suitability of story ${safeId}: ${srcTag}"${cleanTitle}"${metaTag} for a premier daily hacker & tech news podcast (like Hacker News Daily in Traditional Chinese). High suitability (0.7-1.0): cutting-edge AI/LLM models, developer tooling, databases, open-source projects, system engineering, semiconductors & hardware architecture breakthroughs, critical cybersecurity incidents/CVEs, and hacker tech culture (strong community discussion/points reinforce relevance). Low suitability (0.0-0.4): obituaries/memorials, hiring/job ads, absolute beginner tutorials, pure marketing/commercial accessory promotions, or general non-tech news regardless of points.`,
+          instructions: `Rate the suitability of story ${safeId}: ${srcTag}"${cleanTitle}"${metaTag} for a premier daily hacker & tech news podcast (like Hacker News Daily in Traditional Chinese). High suitability (0.7-1.0): cutting-edge AI/LLM models, developer tooling, databases, open-source projects, system engineering, semiconductors & hardware architecture breakthroughs, critical cybersecurity incidents/CVEs, and hacker tech culture (strong community discussion/points reinforce relevance). Low suitability (0.0-0.4): obituaries/memorials, hiring/job ads, absolute beginner tutorials, pure marketing/commercial accessory promotions, or general non-tech news regardless of points.${recentHistoryHint}`,
         }
       }
 
@@ -416,7 +457,21 @@ export async function curateStoriesWithDecision(
     }
   }
 
-  // 排序：高分優先
+  return [...scoredStories].sort((a, b) => (b.decisionScore ?? 0) - (a.decisionScore ?? 0))
+}
+
+/**
+ * 依據雙軌來源配額與分數門檻挑選最終入選故事
+ */
+export function selectStoriesWithDualTrackQuotas(
+  scoredStories: readonly Story[],
+  options: CurateStoriesOptions = {},
+): Story[] {
+  if (!scoredStories.length) {
+    return []
+  }
+
+  const minThreshold = options.minScoreThreshold ?? DEFAULT_SCORE_THRESHOLD
   const sorted = [...scoredStories].sort((a, b) => (b.decisionScore ?? 0) - (a.decisionScore ?? 0))
   const targetFloor = options.minBudget ?? (options.targetBudget ? Math.min(options.targetBudget, 5) : 5)
   const minKeepCount = Math.min(sorted.length, targetFloor)
@@ -552,6 +607,18 @@ export async function curateStoriesWithDecision(
     }
   }
 
-  console.info(`[Decision] Curated ${finalSelection.length} stories (target range ${minKeepCount}-${effectiveMaxBudget ?? 'unlimited'}) from ${stories.length} candidates. Top score: ${finalSelection[0]?.decisionScore?.toFixed(3)}, Lowest: ${finalSelection[finalSelection.length - 1]?.decisionScore?.toFixed(3)}`)
+  console.info(`[Decision] Curated ${finalSelection.length} stories (target range ${minKeepCount}-${effectiveMaxBudget ?? 'unlimited'}) from ${scoredStories.length} candidates. Top score: ${finalSelection[0]?.decisionScore?.toFixed(3)}, Lowest: ${finalSelection[finalSelection.length - 1]?.decisionScore?.toFixed(3)}`)
   return finalSelection
+}
+
+/**
+ * 依據決策模型對候選故事進行批次評分與篩選
+ */
+export async function curateStoriesWithDecision(
+  stories: readonly Story[],
+  env: DecisionEnv,
+  options: CurateStoriesOptions = {},
+): Promise<Story[]> {
+  const scored = await scoreStoriesWithDecision(stories, env, options)
+  return selectStoriesWithDualTrackQuotas(scored, options)
 }

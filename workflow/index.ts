@@ -14,7 +14,7 @@ import {
   getCalendarDate,
   parseTimezoneOffset,
 } from '@/worker/workflow-security'
-import { curateStoriesWithDecision } from './decision'
+import { scoreStoriesWithDecision } from './decision'
 import {
   AI_STEP_CONFIG,
   buildEpisodeCatalogKey,
@@ -76,6 +76,7 @@ import {
 } from './prompt'
 import { REDDIT_RSS_RATE_LIMIT_DELAY } from './reddit'
 import { parsePodcastScriptResponse, parseStoryDossiersById } from './script-parser'
+import { curateStoriesWithSemanticLlm } from './semantic-curation'
 import { getAllStories, getContentFromReaderBatch, getHackerNewsStory } from './utils'
 
 interface Env extends CloudflareEnv {
@@ -428,11 +429,11 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
       await step.sleep('pause before curate stories', breakTime)
     }
 
-    const stories = await step.do('curate stories with decision model', DECISION_STEP_CONFIG, async () => {
+    const scoredCandidates = await step.do('curate stories with decision model', DECISION_STEP_CONFIG, async () => {
       if (isEnglish && !force) {
         return rawStories
       }
-      return curateStoriesWithDecision(rawStories, this.env, {
+      return scoreStoriesWithDecision(rawStories, this.env, {
         targetBudget: storyBudget,
         minBudget: minStoryBudget,
         maxBudget: maxStoryBudget,
@@ -440,6 +441,33 @@ export class PodcastScriptWorkflow extends WorkflowEntrypoint<Env, WorkflowParam
         hnFloor: DEFAULT_HN_FLOOR_STORIES,
         hnTarget: DEFAULT_HN_TARGET_STORIES,
         maxSecondaryStories: DEFAULT_MAX_SECONDARY_STORIES,
+        topicArchive: topicArchiveIndex,
+        displayDate,
+      })
+    })
+
+    if (scoredCandidates.length > 0 && (!isEnglish || force)) {
+      // Yield so semantic LLM curation starts with a clean subrequest budget after Decision API calls.
+      await step.sleep('pause before semantic curation', breakTime)
+    }
+
+    const stories = await step.do('semantic topic curation', DECISION_STEP_CONFIG, async () => {
+      if (isEnglish && !force) {
+        return scoredCandidates
+      }
+      return curateStoriesWithSemanticLlm(scoredCandidates, {
+        targetBudget: storyBudget,
+        minBudget: minStoryBudget,
+        maxBudget: maxStoryBudget,
+        targetLimits: storyLimits,
+        hnFloor: DEFAULT_HN_FLOOR_STORIES,
+        hnTarget: DEFAULT_HN_TARGET_STORIES,
+        maxSecondaryStories: DEFAULT_MAX_SECONDARY_STORIES,
+        topicArchive: topicArchiveIndex,
+        displayDate,
+        llmTimeoutMs: Math.min(llmTimeoutMs, 60_000),
+        runLlm,
+        streamCompletion: streamOpenAiChatCompletion,
       })
     })
 
