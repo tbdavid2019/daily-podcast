@@ -43,6 +43,7 @@
     "@ai-sdk/openai": "^4.0.118",
     "@echristian/edge-tts": "^0.0.14",
     "@modelcontextprotocol/server": "^2.4.0",
+    "@number-flow/react": "^0.6.2",
     "@radix-ui/react-slider": "^1.6.1",
     "@radix-ui/react-tabs": "^1.2.1",
     "ai": "^7.0.173",

@@ -132,12 +132,24 @@ export function applyPlaybackStart(media: PlaybackMedia, start: number) {
     : safeStart
 }
 
-export function formatPlaybackTimestamp(currentTime: number) {
+export interface PlaybackTimestampParts {
+  hours: number
+  minutes: number
+  seconds: number
+}
+
+export function splitPlaybackTimestamp(currentTime: number): PlaybackTimestampParts {
   const totalSeconds = normalizePlaybackSecond(currentTime)
   const seconds = totalSeconds % 60
   const totalMinutes = Math.floor(totalSeconds / 60)
   const minutes = totalMinutes % 60
   const hours = Math.floor(totalMinutes / 60)
+
+  return { hours, minutes, seconds }
+}
+
+export function formatPlaybackTimestamp(currentTime: number) {
+  const { hours, minutes, seconds } = splitPlaybackTimestamp(currentTime)
   const paddedSeconds = String(seconds).padStart(2, '0')
 
   return hours > 0

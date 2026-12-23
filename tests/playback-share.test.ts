@@ -396,6 +396,21 @@ describe('localStorage episode playback progress persistence', () => {
     // Rendered within right control cluster in GlobalBottomPlayer
     assert.match(source, /<VolumeControl dict=\{dict\} \/>/)
   })
+
+  it('splits timestamps cleanly and animates player speed and timeline numbers with NumberFlow', async () => {
+    const { formatPlaybackTimestamp, splitPlaybackTimestamp } = await import('../lib/playback-share')
+    const playerSource = await readFile(new URL('../components/global-bottom-player.tsx', import.meta.url), 'utf8')
+
+    assert.deepEqual(splitPlaybackTimestamp(-5), { hours: 0, minutes: 0, seconds: 0 })
+    assert.deepEqual(splitPlaybackTimestamp(61.9), { hours: 0, minutes: 1, seconds: 1 })
+    assert.deepEqual(splitPlaybackTimestamp(3665), { hours: 1, minutes: 1, seconds: 5 })
+    assert.equal(formatPlaybackTimestamp(3665), '1:01:05')
+
+    assert.match(playerSource, /@number-flow\/react/)
+    assert.match(playerSource, /AnimatedTimestamp/)
+    assert.match(playerSource, /animated=\{!isScrubbing\}/)
+    assert.match(playerSource, /value=\{playbackRate\}/)
+  })
 })
 
 describe('getAlternateLangPath language switcher', () => {

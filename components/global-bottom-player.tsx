@@ -1,5 +1,6 @@
 'use client'
 
+import NumberFlow, { NumberFlowGroup } from '@number-flow/react'
 import * as SliderPrimitive from '@radix-ui/react-slider'
 import {
   Check,
@@ -20,8 +21,79 @@ import { useAudioPlayer, useAudioTime } from '@/components/audio-player-context'
 import { Slider } from '@/components/ui/slider'
 import { podcastCoverImage, podcastCoverImageEn } from '@/config'
 import { dictionaries } from '@/lib/i18n'
-import { buildPlaybackShareUrl, copyTextToClipboard, formatPlaybackTimestamp, getArticlePath } from '@/lib/playback-share'
+import { buildPlaybackShareUrl, copyTextToClipboard, formatPlaybackTimestamp, getArticlePath, splitPlaybackTimestamp } from '@/lib/playback-share'
 import { cn } from '@/lib/utils'
+
+const TIME_TRANSFORM_TIMING: EffectTiming = { duration: 250, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+const TIME_SPIN_TIMING: EffectTiming = { duration: 250, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+const TIME_OPACITY_TIMING: EffectTiming = { duration: 150, easing: 'ease-out' }
+const SPEED_TRANSFORM_TIMING: EffectTiming = { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+const SPEED_SPIN_TIMING: EffectTiming = { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+const SPEED_OPACITY_TIMING: EffectTiming = { duration: 180, easing: 'ease-out' }
+
+function getClockSegmentTrend(oldValue: number, value: number) {
+  if (oldValue === 59 && value === 0) {
+    return 1
+  }
+  if (oldValue === 0 && value === 59) {
+    return -1
+  }
+  return Math.sign(value - oldValue)
+}
+
+function AnimatedTimestamp({
+  seconds: totalSeconds,
+  animated = true,
+  className,
+}: {
+  seconds: number
+  animated?: boolean
+  className?: string
+}) {
+  const { hours, minutes, seconds } = splitPlaybackTimestamp(totalSeconds)
+
+  return (
+    <NumberFlowGroup>
+      <span className={cn('inline-flex items-center', className)}>
+        {hours > 0 && (
+          <NumberFlow
+            value={hours}
+            locales="en-US"
+            format={{ useGrouping: false }}
+            animated={animated}
+            transformTiming={TIME_TRANSFORM_TIMING}
+            spinTiming={TIME_SPIN_TIMING}
+            opacityTiming={TIME_OPACITY_TIMING}
+          />
+        )}
+        <NumberFlow
+          value={minutes}
+          locales="en-US"
+          prefix={hours > 0 ? ':' : undefined}
+          format={{ minimumIntegerDigits: hours > 0 ? 2 : 1, useGrouping: false }}
+          digits={hours > 0 ? { 1: { max: 5 } } : undefined}
+          animated={animated}
+          transformTiming={TIME_TRANSFORM_TIMING}
+          spinTiming={TIME_SPIN_TIMING}
+          opacityTiming={TIME_OPACITY_TIMING}
+          trend={hours > 0 ? getClockSegmentTrend : undefined}
+        />
+        <NumberFlow
+          value={seconds}
+          locales="en-US"
+          prefix=":"
+          format={{ minimumIntegerDigits: 2, useGrouping: false }}
+          digits={{ 1: { max: 5 } }}
+          animated={animated}
+          transformTiming={TIME_TRANSFORM_TIMING}
+          spinTiming={TIME_SPIN_TIMING}
+          opacityTiming={TIME_OPACITY_TIMING}
+          trend={getClockSegmentTrend}
+        />
+      </span>
+    </NumberFlowGroup>
+  )
+}
 
 function Rewind10Icon({ className }: { className?: string }) {
   return (
@@ -176,6 +248,7 @@ export function GlobalBottomPlayer() {
   const { currentTime, duration } = useAudioTime()
 
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
+  const [isScrubbing, setIsScrubbing] = useState(false)
   const [hasCopied, setHasCopied] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
   const speedMenuRef = useRef<HTMLDivElement>(null)
@@ -183,6 +256,21 @@ export function GlobalBottomPlayer() {
 
   const isEn = currentEpisode?.variant === 'en'
   const dict = isEn ? dictionaries.en : dictionaries.zh
+
+  useEffect(() => {
+    if (!isScrubbing) {
+      return
+    }
+    const clearScrubbing = () => setIsScrubbing(false)
+    window.addEventListener('pointerup', clearScrubbing)
+    window.addEventListener('pointercancel', clearScrubbing)
+    window.addEventListener('blur', clearScrubbing)
+    return () => {
+      window.removeEventListener('pointerup', clearScrubbing)
+      window.removeEventListener('pointercancel', clearScrubbing)
+      window.removeEventListener('blur', clearScrubbing)
+    }
+  }, [isScrubbing])
 
   // Close speed menu on outside click, Escape, and support arrow-key navigation
   useEffect(() => {
@@ -280,22 +368,28 @@ export function GlobalBottomPlayer() {
           )}
           {/* Progress Slider (Scrubber) */}
           <div className="flex items-center gap-3 w-full">
-            <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums min-w-[36px] text-right select-none">
-              {formatPlaybackTimestamp(currentTime)}
-            </span>
+            <AnimatedTimestamp
+              seconds={currentTime}
+              animated={!isScrubbing}
+              className="justify-end text-[11px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums min-w-[36px] select-none"
+            />
             <div className="flex-1 relative group py-1">
               <Slider
                 value={[currentTime]}
                 max={duration > 0 ? duration : 100}
                 step={1}
                 onValueChange={([val]) => seek(val)}
+                onPointerDown={() => setIsScrubbing(true)}
+                onValueCommit={() => setIsScrubbing(false)}
+                onLostPointerCapture={() => setIsScrubbing(false)}
                 className="cursor-pointer"
                 thumbAriaLabel={isEn ? 'Playback progress' : '播放進度'}
               />
             </div>
-            <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums min-w-[36px] select-none">
-              {formatPlaybackTimestamp(duration)}
-            </span>
+            <AnimatedTimestamp
+              seconds={duration}
+              className="justify-start text-[11px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums min-w-[36px] select-none"
+            />
           </div>
 
           {/* Main Controls Row */}
@@ -414,10 +508,16 @@ export function GlobalBottomPlayer() {
                   {isSlowPractice && (
                     <Headphones className="size-3 text-amber-800 dark:text-amber-400" aria-hidden="true" />
                   )}
-                  <span className="tabular-nums">
-                    {playbackRate}
-                    ×
-                  </span>
+                  <NumberFlow
+                    value={playbackRate}
+                    locales="en-US"
+                    format={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
+                    suffix="×"
+                    transformTiming={SPEED_TRANSFORM_TIMING}
+                    spinTiming={SPEED_SPIN_TIMING}
+                    opacityTiming={SPEED_OPACITY_TIMING}
+                    className="tabular-nums"
+                  />
                   <ChevronUp
                     className={cn(
                       'size-3 opacity-60 transition-transform duration-200',
