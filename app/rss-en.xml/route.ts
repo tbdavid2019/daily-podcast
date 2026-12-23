@@ -1,5 +1,5 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare'
-import { podcastDescriptionEn, podcastTitleEn } from '@/config'
+import { podcastCoverImageEn, podcastDescriptionEn, podcastTitleEn } from '@/config'
 import { buildRssFeedResponse, createRssOptionsResponse } from '@/lib/rss'
 
 export const revalidate = 600
@@ -16,7 +16,7 @@ export async function GET() {
     description: podcastDescriptionEn,
     feedPath: '/rss-en.xml',
     sitePath: '/en',
-    coverImagePath: '/podcast-cover-en.png',
+    coverImagePath: podcastCoverImageEn,
     language: 'en-US',
     categories: ['Technology', 'Tech News'],
     webLinkLabel: 'Detailed episode notes & references: ',

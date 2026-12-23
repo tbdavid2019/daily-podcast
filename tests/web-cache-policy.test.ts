@@ -231,6 +231,8 @@ describe('Web cache deployment guardrails', () => {
       NEXT_STATIC_HOST: 'https://static.example.com',
       HACKER_NEWS_KV: {
         get: async (key: string) => {
+          if (key === 'cache:production:hacker-news:rss.xml')
+            return '<rss><channel><itunes:image href="https://podcast.david888.com/podcast-cover.png?v=stale"/></channel></rss>'
           if (key === 'index:production:hacker-news:dates')
             return ['2026-11-20']
           if (key === 'script:production:hacker-news:2026-11-20') {
@@ -260,7 +262,7 @@ describe('Web cache deployment guardrails', () => {
       description: 'Feed Desc',
       feedPath: '/rss.xml',
       sitePath: '',
-      coverImagePath: '/podcast-cover.png',
+      coverImagePath: '/podcast-cover-20261223.png',
       language: 'zh-TW',
       categories: ['technology'],
       webLinkLabel: 'Link: ',
@@ -271,6 +273,7 @@ describe('Web cache deployment guardrails', () => {
     const xml = await rssRes.text()
     assert.match(xml, /RSS Episode/)
     assert.match(xml, /audio\/wav/)
+    assert.match(xml, /\/podcast-cover-20261223\.png/)
     assert.equal(kvPuts.length, 1)
 
     let copiedText = ''

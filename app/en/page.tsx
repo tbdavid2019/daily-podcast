@@ -5,7 +5,7 @@ import React from 'react'
 import { ArticleCard } from '@/components/article-card'
 import { GoogleAd } from '@/components/google-ad'
 import { Pagination } from '@/components/pagination'
-import { podcastDescriptionEn, podcastTitleEn } from '@/config'
+import { podcastCoverImageEn, podcastDescriptionEn, podcastTitleEn } from '@/config'
 import { getHomepageArticles } from '@/lib/content'
 
 export const revalidate = 598
@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     siteName: podcastTitleEn,
     images: [
       {
-        url: '/podcast-cover-en.png',
+        url: podcastCoverImageEn,
         width: 3000,
         height: 3000,
         alt: `${podcastTitleEn} - English Edition`,
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: `${podcastTitleEn} - English Edition`,
     description: podcastDescriptionEn,
-    images: ['/podcast-cover-en.png'],
+    images: [podcastCoverImageEn],
   },
 }
 

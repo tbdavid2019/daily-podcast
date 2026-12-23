@@ -162,7 +162,7 @@ export async function buildRssFeedResponse(env: RssFeedEnv, options: RssFeedOpti
   const rssCacheKey = buildRssCacheKey(runEnv, options.variant)
 
   const cachedXml = await env.HACKER_NEWS_KV.get(rssCacheKey, 'text')
-  if (cachedXml) {
+  if (cachedXml && cachedXml.includes(options.coverImagePath)) {
     return new Response(cachedXml, {
       headers: RSS_RESPONSE_HEADERS,
     })

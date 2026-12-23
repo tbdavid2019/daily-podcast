@@ -197,10 +197,11 @@ describe('playback rate presets and global player', () => {
 
   it('renders official podcast cover artwork in global player without generic HN placeholder', async () => {
     const source = await readFile(new URL('../components/global-bottom-player.tsx', import.meta.url), 'utf8')
-    assert.match(source, /podcast-cover-en\.png/)
-    assert.match(source, /src=\{isEn \? '\/podcast-cover-en\.png' : podcastCoverImage\}/)
+    assert.match(source, /podcastCoverImageEn/)
+    assert.match(source, /src=\{isEn \? podcastCoverImageEn : podcastCoverImage\}/)
     const config = await readFile(new URL('../config.ts', import.meta.url), 'utf8')
-    assert.match(config, /podcastCoverImage = `\/podcast-cover\.png\?v=\$\{brandAssetVersion\}`/)
+    assert.match(config, /podcastCoverImage = '\/podcast-cover-20261223\.png'/)
+    assert.match(config, /podcastCoverImageEn = '\/podcast-cover-en-20261223\.png'/)
     assert.doesNotMatch(source, /\{\s*isEn \? 'EN' : 'HN'\s*\}/)
   })
 
@@ -220,11 +221,13 @@ describe('playback rate presets and global player', () => {
 
   it('configures distinct English podcast cover art for Apple Podcasts and RSS subscribers', async () => {
     const rssEnSource = await readFile(new URL('../app/rss-en.xml/route.ts', import.meta.url), 'utf8')
-    assert.match(rssEnSource, /podcast-cover-en\.png/)
+    assert.match(rssEnSource, /podcastCoverImageEn/)
 
     const { stat } = await import('node:fs/promises')
-    const fileStat = await stat(new URL('../public/podcast-cover-en.png', import.meta.url))
-    assert.ok(fileStat.size > 10000, 'podcast-cover-en.png should exist with substantial size')
+    const zhStat = await stat(new URL('../public/podcast-cover-20261223.png', import.meta.url))
+    assert.ok(zhStat.size > 10000, 'podcast-cover-20261223.png should exist with substantial size')
+    const fileStat = await stat(new URL('../public/podcast-cover-en-20261223.png', import.meta.url))
+    assert.ok(fileStat.size > 10000, 'podcast-cover-en-20261223.png should exist with substantial size')
   })
 
   it('hides episode title on mobile while keeping clickable artwork, core controls, and close button accessible', async () => {
