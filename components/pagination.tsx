@@ -11,6 +11,7 @@ import {
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import { useImeGuard } from '@/lib/use-ime-guard'
 import { cn } from '@/lib/utils'
 
 interface PaginationProps {
@@ -23,6 +24,7 @@ interface PaginationProps {
 export function Pagination({ currentPage, totalPages, className, basePath = '' }: PaginationProps) {
   const router = useRouter()
   const [jumpPage, setJumpPage] = useState('')
+  const imeGuard = useImeGuard()
   const isEn = basePath === '/en' || basePath.startsWith('/en/')
 
   const getPageUrl = (page: number) => {
@@ -70,6 +72,9 @@ export function Pagination({ currentPage, totalPages, className, basePath = '' }
 
   const handleJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (imeGuard.shouldIgnoreSubmit()) {
+      return
+    }
     const pageNum = Number.parseInt(jumpPage.trim(), 10)
     if (!Number.isNaN(pageNum) && pageNum >= 1 && pageNum <= totalPages) {
       router.push(getPageUrl(pageNum))
@@ -240,6 +245,9 @@ export function Pagination({ currentPage, totalPages, className, basePath = '' }
             max={totalPages}
             value={jumpPage}
             onChange={e => setJumpPage(e.target.value)}
+            onCompositionStart={imeGuard.onCompositionStart}
+            onCompositionEnd={imeGuard.onCompositionEnd}
+            onKeyDown={imeGuard.handleInputKeyDown}
             placeholder={String(currentPage)}
             className="w-14 h-9 text-center text-xs font-semibold tabular-nums text-zinc-900 dark:text-zinc-100 bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F4C81] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             aria-label={isEn ? 'Page number' : '跳至指定頁數'}

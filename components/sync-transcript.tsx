@@ -5,6 +5,7 @@ import { Check, Copy, Download, Play, Radio, Volume2 } from 'lucide-react'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useAudioPlayer, useAudioTime } from '@/components/audio-player-context'
 import { getSpeakerBadgeClass } from '@/lib/cast-registry'
+import { isImeKeyEvent } from '@/lib/ime'
 import { copyTextToClipboard, formatPlaybackTimestamp } from '@/lib/playback-share'
 import {
   calculateCueTimings,
@@ -238,6 +239,9 @@ export function SyncTranscript({ article, audioSrc }: SyncTranscriptProps) {
               aria-current={isActive ? 'true' : undefined}
               onClick={() => void handleCueClick(cue.start)}
               onKeyDown={(e) => {
+                if (isImeKeyEvent(e)) {
+                  return
+                }
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
                   void handleCueClick(cue.start)
