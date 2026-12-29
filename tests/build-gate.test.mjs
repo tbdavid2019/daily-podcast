@@ -83,12 +83,15 @@ describe('build gate configuration', () => {
     assert.match(workflow, /wrangler deploy --cwd worker --dry-run/)
   })
 
-  it('deploys to Cloudflare on main pushes after verification passes', async () => {
+  it('deploys to Cloudflare on main pushes after verification passes and guards US workflow bindings', async () => {
     const workflow = await readFile(new URL('.github/workflows/quality-gate.yml', rootUrl), 'utf8')
 
     assert.match(workflow, /needs:\s*verify/)
     assert.match(workflow, /refs\/heads\/main/)
     assert.match(workflow, /CLOUDFLARE_API_TOKEN/)
     assert.match(workflow, /pnpm run deploy/)
+    assert.match(workflow, /daily-podcast-workflow-us/)
+    assert.match(workflow, /daily-podcast-audio-workflow-us/)
+    assert.match(workflow, /LLM_PRIMARY_BASE_URL/)
   })
 })

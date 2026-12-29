@@ -99,6 +99,19 @@ describe('LLM fallback configuration', () => {
       },
     ])
   })
+
+  it('does not synthesize phantom Google fallbacks for unconfigured slots or duplicate identical configs', () => {
+    const configs = createLlmConfigs({
+      OPENAI_API_SECRET: 'primary-secret',
+      OPENAI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+      OPENAI_MODEL: 'gemini-3.8-flash',
+      GEMINI_DECISION_API_KEY: 'shared-gemini-key',
+      LLM_FALLBACK_1_API_KEY: 'shared-gemini-key',
+      LLM_FALLBACK_2_API_KEY: 'shared-gemini-key',
+    })
+
+    assert.deepEqual(configs.map(c => c.id), ['primary', 'fallback-1'])
+  })
 })
 
 describe('LLM fallback execution', () => {

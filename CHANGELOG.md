@@ -2,6 +2,14 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-29] 修正 CI 覆寫回全球 Workflow 與舊模型問題、修復 LLM 幽靈 Fallback 擴增
+
+- **修復 `createLlmConfigs()` 幽靈備援通道擴增與重複設定 (`workflow/llm.ts`、`tests/llm-fallback.test.ts`)**：
+  - 當 `primary` 指向 Google 端點時，未設定任何欄位（金鑰／端點／模型）的 `LLM_FALLBACK_1..10` 槽位不再自動繼承 Google URL 與 `GEMINI_DECISION_API_KEY`／`GEMINI_TTS_API_SECRET` 而憑空產生 10 組重複通道，避免失敗時連打外部請求打爆 Free Plan 50 次 subrequest 上限；並對完全相同的 `(baseUrl, apiKey, model, thinkingModel)` 進行去重。
+- **CI 部署防呆與同步 `WORKER_WRANGLER_JSONC` (`.github/workflows/quality-gate.yml`、`tests/build-gate.test.mjs`)**：
+  - 排查 `2026-12-29` 未產出與前幾日改回全球節點之根本原因，確認係 `Deploy Generation Worker` 所使用的 GitHub Secret `WORKER_WRANGLER_JSONC` 仍留存舊版設定，每次 `main` 推送皆覆寫回全球版 `daily-podcast-workflow`／`daily-podcast-audio-workflow` 與 `models/gemini-flash-latest`。
+  - 於 `quality-gate.yml` 新增部署前強制檢核：必須綁定 `daily-podcast-workflow-us` 與 `daily-podcast-audio-workflow-us`（`jurisdiction: "us"`）且具備 `LLM_PRIMARY_BASE_URL` 才允許部署；同步更新 GitHub Secret `WORKER_WRANGLER_JSONC`、重新部署 Generation Worker 並補產 `2026-12-29` 節目。
+
 ## [2026-12-20] 字型子集化與排版優化、RSS 精簡 Catalog 重建與文件對齊
 
 - **字型子集化與本文字型順序調整 (`public/fonts/GenJyuuGothic-Medium.woff2`、`app/layout.tsx`、`app/globals.css`、`tailwind.config.ts`、`components/comments.tsx`)**：

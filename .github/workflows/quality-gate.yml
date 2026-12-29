@@ -139,4 +139,22 @@ jobs:
           umask 077
           printf '%s' "$WORKER_WRANGLER_JSONC" > worker/wrangler.jsonc
           trap 'rm -f worker/wrangler.jsonc' EXIT
+          node -e '
+            const fs = require("fs");
+            const ts = require("typescript");
+            const parsed = ts.parseConfigFileTextToJson("worker/wrangler.jsonc", fs.readFileSync("worker/wrangler.jsonc", "utf8"));
+            const cfg = parsed.config || {};
+            const workflows = Array.isArray(cfg.workflows) ? cfg.workflows : [];
+            const scriptWf = workflows.find(w => w.binding === "HACKER_NEWS_WORKFLOW");
+            const audioWf = workflows.find(w => w.binding === "HACKER_NEWS_AUDIO_WORKFLOW");
+            if (!scriptWf || scriptWf.name !== "daily-podcast-workflow-us" || scriptWf.jurisdiction !== "us") {
+              throw new Error("WORKER_WRANGLER_JSONC must bind HACKER_NEWS_WORKFLOW to daily-podcast-workflow-us with jurisdiction: us");
+            }
+            if (!audioWf || audioWf.name !== "daily-podcast-audio-workflow-us" || audioWf.jurisdiction !== "us") {
+              throw new Error("WORKER_WRANGLER_JSONC must bind HACKER_NEWS_AUDIO_WORKFLOW to daily-podcast-audio-workflow-us with jurisdiction: us");
+            }
+            if (!cfg.vars?.LLM_PRIMARY_BASE_URL) {
+              throw new Error("WORKER_WRANGLER_JSONC is stale: missing vars.LLM_PRIMARY_BASE_URL");
+            }
+          '
           pnpm run deploy:worker

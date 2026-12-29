@@ -79,31 +79,51 @@ export function createLlmConfigs(env: object): LlmConfig[] {
     })
   }
 
+  const seenConfigs = new Set<string>(
+    configs.map(config => `${config.baseUrl}::${config.apiKey}::${config.model}::${config.thinkingModel}`),
+  )
+
   for (let index = 1; index <= MAX_LLM_FALLBACKS; index += 1) {
     const prefix = `LLM_FALLBACK_${index}`
     const rawBaseUrl = readString(env, `${prefix}_BASE_URL`)
+    const rawModel = readString(env, `${prefix}_MODEL`)
+    const rawThinkingModel = readString(env, `${prefix}_THINKING_MODEL`)
+    const explicitApiKey = firstString(env, [
+      `${prefix}_API_KEY`,
+      `${prefix}_API_SECRET`,
+      `${prefix}_KEY`,
+    ])
+    const hasSlotOverride = Boolean(explicitApiKey || rawBaseUrl || rawModel || rawThinkingModel)
+    if (!hasSlotOverride) {
+      continue
+    }
+
     const baseUrl = normalizeBaseUrl(rawBaseUrl || primaryBaseUrl)
     const isGoogleEndpoint = isGoogleGenerativeAiUrl(baseUrl)
     const fallbackGeminiKey = isGoogleEndpoint
       ? firstString(env, ['GEMINI_API_KEY', 'GEMINI_DECISION_API_KEY', 'GEMINI_TTS_API_SECRET'])
       : ''
     const sharesPrimaryEndpoint = !rawBaseUrl || baseUrl === primaryBaseUrl
-    const apiKey = firstString(env, [
-      `${prefix}_API_KEY`,
-      `${prefix}_API_SECRET`,
-      `${prefix}_KEY`,
-    ]) || fallbackGeminiKey || (sharesPrimaryEndpoint && readString(env, `${prefix}_MODEL`) ? primaryApiKey : '')
+    const apiKey = explicitApiKey
+      || fallbackGeminiKey
+      || (sharesPrimaryEndpoint && (rawModel || rawThinkingModel) ? primaryApiKey : '')
     if (!apiKey) {
       continue
     }
 
-    const model = cleanModel(readString(env, `${prefix}_MODEL`) || primaryModel)
+    const model = cleanModel(rawModel || primaryModel)
+    const thinkingModel = cleanModel(rawThinkingModel || model)
+    const dedupeKey = `${baseUrl}::${apiKey}::${model}::${thinkingModel}`
+    if (seenConfigs.has(dedupeKey)) {
+      continue
+    }
+    seenConfigs.add(dedupeKey)
     configs.push({
       id: `fallback-${index}`,
       apiKey,
       baseUrl,
       model,
-      thinkingModel: cleanModel(readString(env, `${prefix}_THINKING_MODEL`) || model),
+      thinkingModel,
     })
   }
 
