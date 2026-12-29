@@ -8,6 +8,7 @@ import { getRequestArticleByDate } from '@/lib/content'
 import { getBaseUrl } from '@/lib/discovery'
 import { withRenderedBlogHtml } from '@/lib/markdown'
 import { isValidArticleTab } from '@/lib/playback-share'
+import { getEpisodeVideosByDate } from '@/lib/videos'
 
 export const revalidate = 3600
 
@@ -94,7 +95,10 @@ export default async function PostVariantPage({ params, searchParams }: PostVari
   const resolvedSearchParams = searchParams ? await searchParams : undefined
   const { episodeVariant, selectedTab } = resolveEpisodeAndTab(resolvedParams.variant, resolvedSearchParams?.tab)
 
-  const post = await getRequestArticleByDate(resolvedParams.date, episodeVariant)
+  const [post, videoManifest] = await Promise.all([
+    getRequestArticleByDate(resolvedParams.date, episodeVariant),
+    getEpisodeVideosByDate(env, resolvedParams.date, episodeVariant),
+  ])
 
   if (!post) {
     return notFound()
@@ -107,6 +111,7 @@ export default async function PostVariantPage({ params, searchParams }: PostVari
       staticHost={env.NEXT_STATIC_HOST}
       showFooter
       initialTab={selectedTab}
+      videoManifest={videoManifest}
     />
   )
 }

@@ -54,6 +54,9 @@ interface Env extends CloudflareEnv {
   GEMINI_TTS_FALLBACK_API_KEY?: string
   GEMINI_TTS_FALLBACK_API_SECRET?: string
   GEMINI_TTS_FALLBACK_BASE_URL?: string
+  // Optional GitHub Actions dispatch for automated video rendering
+  GITHUB_DISPATCH_TOKEN?: string
+  GITHUB_DISPATCH_REPO?: string
 }
 
 const TTS_RATE_LIMIT_DELAY_MS = 400
@@ -523,6 +526,39 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
     catch (error) {
       // The final podcast is already published. Cleanup failure must not mark paid work as failed.
       console.warn('Failed to cleanup temporary audio checkpoints', { error })
+    }
+
+    const dispatchToken = this.env.GITHUB_DISPATCH_TOKEN?.trim()
+    if (dispatchToken) {
+      try {
+        await step.do('dispatch episode video rendering', IO_STEP_CONFIG, async () => {
+          const repo = (this.env.GITHUB_DISPATCH_REPO || 'tbdavid2019/daily-podcast').trim()
+          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': `Bearer ${dispatchToken}`,
+              'Content-Type': 'application/json',
+              'User-Agent': 'daily-podcast-worker/1.0',
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+            body: JSON.stringify({
+              event_type: 'render-episode-videos',
+              client_payload: {
+                date: displayDate,
+                variant,
+              },
+            }),
+          })
+          if (!res.ok) {
+            console.warn('GitHub video dispatch returned non-OK status', { status: res.status, repo, displayDate, variant })
+          }
+        })
+      }
+      catch (dispatchError) {
+        // Video rendering dispatch is best-effort and must never fail audio publication.
+        console.warn('Failed to dispatch episode video rendering', { dispatchError })
+      }
     }
 
     console.info('Audio generation completed successfully', {

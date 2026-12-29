@@ -2,6 +2,16 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-29] 整合 Top 3 直式短影音自動化管線與單集網頁播放器
+
+- **新增自動化影片渲染管線 (`video-pipeline/`、`.github/workflows/render-videos.yml`)**：
+  - 將 `render_stories3.py` 與 `render_full.py` 重構為參數化 CLI 管線（`video-pipeline/run_pipeline.py`、`plan_stories.py`、`render_stories.py`、`render_full.py`、`common.py`），保留 2026-12-26 定版直式卡片規格（1080×1920、Pantone Orange 021 C 漸層、NotoSansTC 粗體、1.5× 語速逐句字幕、品牌 Logo 與 QR 底帶）。
+  - 預設自動解析 `transcript.vtt` 與 `/agent-markdown/post/{date}`，挑選最強 **Top 3** 焦點新聞渲染 3 支直式短片與封面圖（可選 `--include-full` 產出 16:9 整集影片），並於 `video-pipeline/tests/test_pipeline.py` 補齊單元測試。
+  - 新增 GitHub Actions `.github/workflows/render-videos.yml`（支援 `repository_dispatch`、`workflow_dispatch` 與每日備援排程），將成品與 `manifest.json` 直接上傳至 Cloudflare R2（支援 R2 S3 API 與 Generation Worker `/videos/upload`），避開 GitHub Artifacts 500 MB 上限。
+- **單集網頁整合與 Worker 觸發 (`lib/videos.ts`、`components/episode-videos.tsx`、`components/article-card.tsx`、`app/post/[date]/page.tsx`、`app/post/[date]/[variant]/page.tsx`、`app/static/[...path]/route.ts`、`worker/index.ts`、`workflow/audio.ts`)**：
+  - 單集頁面透過 R2 內部讀取 `videos/{YYYY}/{MM}/{DD}/{variant}/manifest.json`（零額外外部 subrequest），於文章頁頂部顯示 **今日精選 3 則焦點短影音** 播放器（支援原生 MP4 串流、封面圖、一鍵複製社群貼文與 MP4 下載）。
+  - `worker/index.ts` 新增受 `API_SECRET_TOKEN` 保護的 `POST /videos/upload` 串流上傳端點；`PodcastAudioWorkflow`（`workflow/audio.ts`）於音訊發布後可選配透過 `GITHUB_DISPATCH_TOKEN` 非阻塞觸發影片渲染，並於 `tests/videos.test.ts` 驗證清單解析與路徑防呆。
+
 ## [2026-12-29] 修正 CI 覆寫回全球 Workflow 與舊模型問題、修復 LLM 幽靈 Fallback 擴增
 
 - **修復 `createLlmConfigs()` 幽靈備援通道擴增與重複設定 (`workflow/llm.ts`、`tests/llm-fallback.test.ts`)**：

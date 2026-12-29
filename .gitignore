@@ -56,3 +56,9 @@ curl
 # wrangler configs (if using plain vars - uncomment if needed)
 # wrangler.jsonc
 worker/wrangler.jsonc
+
+# video pipeline runtime cache and output
+video-pipeline/out/
+video-pipeline/.cache/
+**/__pycache__/
+*.pyc

@@ -1,11 +1,13 @@
 'use client'
 
 import type { ArticleTab } from '@/lib/playback-share'
+import type { EpisodeVideoManifest } from '@/lib/videos'
 import { AlertTriangle, Check, Pause, Play, Share2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useAudioPlayer } from '@/components/audio-player-context'
+import { EpisodeVideos } from '@/components/episode-videos'
 import { Card, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { dictionaries } from '@/lib/i18n'
@@ -43,6 +45,7 @@ interface ArticleCardProps {
   showFooter?: boolean
   showComments?: boolean
   initialTab?: ArticleTab
+  videoManifest?: EpisodeVideoManifest | null
 }
 
 export function ArticleCard({
@@ -52,6 +55,7 @@ export function ArticleCard({
   showFooter = false,
   showComments = true,
   initialTab,
+  videoManifest,
 }: ArticleCardProps) {
   const isEn = article.variant === 'en'
   const dict = isEn ? dictionaries.en : dictionaries.zh
@@ -381,6 +385,13 @@ export function ArticleCard({
             <>
               <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
                 {stickyHeader}
+                {videoManifest && (
+                  <EpisodeVideos
+                    manifest={videoManifest}
+                    staticHost={staticHost}
+                    isEnglish={isEn}
+                  />
+                )}
                 <CardFooter className={cn('flex-col pt-4 bg-white/40', !showComments && 'rounded-b-2xl')}>
                   <TabsContent value="summary" className="w-full prose prose-zinc max-w-none py-6 prose-headings:text-zinc-900 prose-headings:font-bold prose-p:text-zinc-800 prose-p:leading-relaxed prose-a:text-pantone-blue prose-a:font-semibold hover:prose-a:underline">
                     {renderedBlogHtml && (

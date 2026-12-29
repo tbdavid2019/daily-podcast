@@ -7,8 +7,9 @@ const corsHeaders = {
   'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
 }
 
-const ALLOWED_EXTENSIONS = new Set(['.mp3', '.wav', '.png', '.jpg', '.jpeg'])
+const ALLOWED_EXTENSIONS = new Set(['.mp3', '.wav', '.mp4', '.json', '.png', '.jpg', '.jpeg'])
 const AUDIO_PATH_PATTERN = /^\d{4}\/\d{2}\/\d{2}\/[\w-]+\/[\w-]+-\d{4}-\d{2}-\d{2}(?:-\d{10,14})?\.(?:mp3|wav)$/
+const VIDEO_PATH_PATTERN = /^videos\/\d{4}\/\d{2}\/\d{2}\/[\w-]+\/(?:manifest\.json|[\w-]+\.(?:mp4|jpg))$/
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -24,6 +25,10 @@ function resolveContentType(filePath: string, r2ContentType?: string | null): st
     return 'audio/mpeg'
   if (filePath.endsWith('.wav'))
     return 'audio/wav'
+  if (filePath.endsWith('.mp4'))
+    return 'video/mp4'
+  if (filePath.endsWith('.json'))
+    return 'application/json; charset=utf-8'
   if (filePath.endsWith('.png'))
     return 'image/png'
   if (filePath.endsWith('.jpg') || filePath.endsWith('.jpeg'))
@@ -46,6 +51,9 @@ function validatePath(path: string[]): { ok: false, status: number, message: str
   }
   if ((ext === '.mp3' || ext === '.wav') && !AUDIO_PATH_PATTERN.test(filePath)) {
     return { ok: false, status: 404, message: 'Invalid audio path' }
+  }
+  if ((ext === '.mp4' || ext === '.json') && !VIDEO_PATH_PATTERN.test(filePath)) {
+    return { ok: false, status: 404, message: 'Invalid video path' }
   }
   return { ok: true, filePath }
 }

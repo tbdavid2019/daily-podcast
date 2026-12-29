@@ -7,6 +7,7 @@ import { getRequestArticleByDate } from '@/lib/content'
 import { getBaseUrl } from '@/lib/discovery'
 import { withRenderedBlogHtml } from '@/lib/markdown'
 import { isValidArticleTab } from '@/lib/playback-share'
+import { getEpisodeVideosByDate } from '@/lib/videos'
 
 export const revalidate = 3600
 
@@ -64,7 +65,10 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
   const resolvedSearchParams = searchParams ? await searchParams : undefined
   const initialTab = isValidArticleTab(resolvedSearchParams?.tab) ? resolvedSearchParams.tab : 'summary'
   const variant = 'hacker-news'
-  const post = await getRequestArticleByDate(date, variant)
+  const [post, videoManifest] = await Promise.all([
+    getRequestArticleByDate(date, variant),
+    getEpisodeVideosByDate(env, date, variant),
+  ])
 
   if (!post) {
     return notFound()
@@ -77,6 +81,7 @@ export default async function PostPage({ params, searchParams }: PostPageProps) 
       staticHost={env.NEXT_STATIC_HOST}
       showFooter
       initialTab={initialTab}
+      videoManifest={videoManifest}
     />
   )
 }

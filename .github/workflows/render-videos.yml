@@ -1,0 +1,120 @@
+name: Render Episode Videos
+
+on:
+  repository_dispatch:
+    types:
+      - render-episode-videos
+  workflow_dispatch:
+    inputs:
+      date:
+        description: Episode date (YYYY-MM-DD, leave empty for latest RSS episode)
+        required: false
+        default: ''
+        type: string
+      variant:
+        description: Episode variant (hacker-news or en)
+        required: false
+        default: hacker-news
+        type: choice
+        options:
+          - hacker-news
+          - en
+      top_n:
+        description: Number of highlight vertical videos to render
+        required: false
+        default: '3'
+        type: string
+      include_full:
+        description: Also render full 16:9 horizontal episode video
+        required: false
+        default: false
+        type: boolean
+      force:
+        description: Re-render even if manifest.json already exists on R2
+        required: false
+        default: false
+        type: boolean
+      skip_upload:
+        description: Dry-run render without uploading to R2
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    - cron: '15 1 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-videos-${{ github.event.client_payload.date || github.event.inputs.date || 'daily' }}-${{ github.event.client_payload.variant || github.event.inputs.variant || 'hacker-news' }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Render top-3 highlight videos
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: video-pipeline/requirements.txt
+
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 2
+
+      - name: Install Python dependencies
+        run: pip install -r video-pipeline/requirements.txt
+
+      - name: Run video pipeline unit tests
+        run: python3 -m unittest discover -s video-pipeline/tests -v
+
+      - name: Cache NotoSansTC font
+        uses: actions/cache@v4
+        with:
+          path: video-pipeline/.cache
+          key: notosanstc-v1
+
+      - name: Render and upload episode videos
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY || secrets.OPENAI_API_KEY || '' }}
+          LLM_API_BASE: ${{ vars.LLM_API_BASE || 'https://llm.glsoft.ai/v1' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || 'group/do' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || '379570860738dd1757ba7f67ef2bdffe' }}
+          R2_BUCKET: ${{ vars.R2_BUCKET || 'hacker-news' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || '' }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY || '' }}
+          WORKER_URL: ${{ vars.WORKER_URL || '' }}
+          WORKFLOW_API_SECRET: ${{ secrets.API_SECRET_TOKEN || '' }}
+          INPUT_DATE: ${{ github.event.client_payload.date || github.event.inputs.date || '' }}
+          INPUT_VARIANT: ${{ github.event.client_payload.variant || github.event.inputs.variant || 'hacker-news' }}
+          INPUT_TOP_N: ${{ github.event.inputs.top_n || '3' }}
+          INPUT_INCLUDE_FULL: ${{ github.event.inputs.include_full || 'false' }}
+          INPUT_FORCE: ${{ github.event.inputs.force || 'false' }}
+          INPUT_SKIP_UPLOAD: ${{ github.event.inputs.skip_upload || 'false' }}
+        run: |
+          args=(--variant "$INPUT_VARIANT" --top-n "$INPUT_TOP_N")
+          if [ -n "$INPUT_DATE" ]; then
+            args+=(--date "$INPUT_DATE")
+          fi
+          if [ "$INPUT_INCLUDE_FULL" = "true" ]; then
+            args+=(--include-full)
+          fi
+          if [ "$INPUT_FORCE" = "true" ]; then
+            args+=(--force)
+          fi
+          if [ "$INPUT_SKIP_UPLOAD" = "true" ]; then
+            args+=(--skip-upload)
+          fi
+          python3 video-pipeline/run_pipeline.py "${args[@]}"

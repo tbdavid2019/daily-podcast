@@ -19,10 +19,13 @@ interface Env extends CloudflareEnv {
   HACKER_NEWS_WORKFLOW: Workflow<WorkflowParams>
   HACKER_NEWS_AUDIO_WORKFLOW: Workflow<WorkflowParams>
   HACKER_NEWS_KV: KVNamespace
+  HACKER_NEWS_R2: R2Bucket
   API_SECRET_TOKEN?: string
   WORKER_ENV?: string
   TIMEZONE_OFFSET?: string
 }
+
+const VIDEO_UPLOAD_KEY_PATTERN = /^videos\/\d{4}\/\d{2}\/\d{2}\/[a-z0-9][a-z0-9-]{0,63}\/(?:manifest\.json|[a-z0-9][\w-]*\.(?:mp4|jpg))$/i
 
 function jsonResponse(body: unknown, status = 200, headers: HeadersInit = {}) {
   return Response.json(body, {
@@ -223,6 +226,64 @@ export default {
     })
   },
 
+  async uploadVideoArtifact(request: Request, env: Env) {
+    if (request.method !== 'POST') {
+      return jsonResponse({
+        error: {
+          code: 'METHOD_NOT_ALLOWED',
+          message: 'Use POST to upload video artifacts',
+        },
+      }, 405, { Allow: 'POST' })
+    }
+
+    const authResult = authenticateWorkflowRequest(request, env.API_SECRET_TOKEN)
+    if (!authResult.ok) {
+      return requestErrorResponse(authResult)
+    }
+
+    const url = new URL(request.url)
+    const objectKey = (url.searchParams.get('key') || '').trim()
+    if (!objectKey || objectKey.includes('..') || !VIDEO_UPLOAD_KEY_PATTERN.test(objectKey)) {
+      return jsonResponse({
+        error: {
+          code: 'INVALID_PARAMS',
+          message: 'Invalid video object key',
+        },
+      }, 400)
+    }
+
+    if (!request.body) {
+      return jsonResponse({
+        error: {
+          code: 'INVALID_PARAMS',
+          message: 'Request body is required',
+        },
+      }, 400)
+    }
+
+    const contentType = request.headers.get('content-type') || (
+      objectKey.endsWith('.mp4')
+        ? 'video/mp4'
+        : objectKey.endsWith('.jpg')
+          ? 'image/jpeg'
+          : 'application/json; charset=utf-8'
+    )
+    const cacheControl = request.headers.get('x-cache-control') || (
+      objectKey.endsWith('manifest.json')
+        ? 'public, max-age=300'
+        : 'public, max-age=31536000, immutable'
+    )
+
+    await env.HACKER_NEWS_R2.put(objectKey, request.body, {
+      httpMetadata: {
+        contentType,
+        cacheControl,
+      },
+    })
+
+    return jsonResponse({ ok: true, key: objectKey }, 201)
+  },
+
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
 
@@ -259,6 +320,10 @@ export default {
     // Handle script preview endpoint
     if (url.pathname === '/script') {
       return this.getScript(request, env)
+    }
+
+    if (url.pathname === '/videos/upload') {
+      return this.uploadVideoArtifact(request, env)
     }
 
     // Redirect to our Web application instead of the original author's site
