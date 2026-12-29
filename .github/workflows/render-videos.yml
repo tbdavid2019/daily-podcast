@@ -66,25 +66,36 @@ jobs:
           cache: pip
           cache-dependency-path: video-pipeline/requirements.txt
 
+      - name: Cache NotoSansTC font and FFmpeg binaries
+        uses: actions/cache@v4
+        with:
+          path: video-pipeline/.cache
+          key: video-pipeline-tools-v1
+
       - name: Ensure FFmpeg is available
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
+          mkdir -p video-pipeline/.cache/bin
+          echo "$GITHUB_WORKSPACE/video-pipeline/.cache/bin" >> "$GITHUB_PATH"
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            ffmpeg -version | head -n 2
+            exit 0
           fi
-          ffmpeg -version | head -n 2
+          if [ -x "video-pipeline/.cache/bin/ffmpeg" ] && [ -x "video-pipeline/.cache/bin/ffprobe" ]; then
+            video-pipeline/.cache/bin/ffmpeg -version | head -n 2
+            exit 0
+          fi
+          curl -fsSL "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz" -o /tmp/ffmpeg.tar.xz
+          tar -xJf /tmp/ffmpeg.tar.xz -C /tmp
+          cp /tmp/ffmpeg-master-latest-linux64-gpl/bin/ffmpeg /tmp/ffmpeg-master-latest-linux64-gpl/bin/ffprobe video-pipeline/.cache/bin/
+          chmod +x video-pipeline/.cache/bin/ffmpeg video-pipeline/.cache/bin/ffprobe
+          rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-master-latest-linux64-gpl
+          video-pipeline/.cache/bin/ffmpeg -version | head -n 2
 
       - name: Install Python dependencies
         run: pip install -r video-pipeline/requirements.txt
 
       - name: Run video pipeline unit tests
         run: python3 -m unittest discover -s video-pipeline/tests -v
-
-      - name: Cache NotoSansTC font
-        uses: actions/cache@v4
-        with:
-          path: video-pipeline/.cache
-          key: notosanstc-v1
 
       - name: Render and upload episode videos
         env:
