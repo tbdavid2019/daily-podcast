@@ -17,8 +17,8 @@ overrides:
   glob@10.3.3: 10.5.0
   glob@13.0.7: 14.0.6
   katex@0.16.47: 0.18.2
-  minimatch@10.2.6: 11.0.10
-  minimatch@11.0.9: 11.0.10
+  minimatch@10.2.6: 11.0.25
+  minimatch@11.0.9: 11.0.25
   parse5@<8.1.1: ^8.1.1
   postcss-selector-parser@6.0.10: 6.1.6
   postcss@<8.5.23: 8.5.32
