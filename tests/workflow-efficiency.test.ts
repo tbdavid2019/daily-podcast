@@ -4,8 +4,10 @@ import { describe, it } from 'node:test'
 import {
   AI_SDK_MAX_RETRIES,
   AI_STEP_CONFIG,
+  AUDIO_BATCH_SIZE,
   AUDIO_BATCH_STEP_CONFIG,
   CONTENT_FETCH_STEP_CONFIG,
+  MAX_BATCHES_PER_AUDIO_INSTANCE,
   MAX_DIALOGUE_LINES,
   MAX_DIALOGUE_LINE_CHARS,
   MAX_TTS_SEGMENT_CHARS,
@@ -36,10 +38,12 @@ import {
   getPlanBCurationCaps,
   isAudioCheckpointForInstance,
   normalizeDedupeUrl,
+  parseAudioBatchDurations,
   parseEpisodeCatalogIndex,
   parseStoryContentCheckpoint,
   parseStoryDedupeIndex,
   parseTopicArchiveIndex,
+  planAudioBatchRange,
   splitDialogueText,
   STORY_CONTENT_CHECKPOINT_ROOT,
   updateEpisodeIndexDates,
@@ -604,6 +608,51 @@ describe('episode catalog index and cold-start backfill', () => {
     const warmPage = await getHomepageArticles(env, 2, 1, 'hacker-news')
     assert.deepEqual(kvGets, ['catalog:production:hacker-news:episodes'])
     assert.equal(warmPage.posts[0].date, '2026-11-19')
-    assert.equal(warmPage.posts[0].introContent, '男: Fallback intro line')
+    assert.deepEqual(warmPage.posts[0].introContent, '男: Fallback intro line')
+  })
+})
+
+describe('audio workflow batch continuation planning', () => {
+  it('splits large segment counts into bounded Workflow instances below the 50-subrequest limit', () => {
+    assert.equal(AUDIO_BATCH_SIZE, 5)
+    assert.equal(MAX_BATCHES_PER_AUDIO_INSTANCE, 6)
+
+    // Normal episode (28 segments = 6 batches) completes in one instance
+    assert.deepEqual(planAudioBatchRange(28, 0), {
+      totalBatches: 6,
+      startBatchIndex: 0,
+      endBatchIndex: 6,
+      hasMoreBatches: false,
+    })
+
+    // Long episode (59 segments = 12 batches) splits cleanly into two parts (0..5 and 6..11)
+    assert.deepEqual(planAudioBatchRange(59, 0), {
+      totalBatches: 12,
+      startBatchIndex: 0,
+      endBatchIndex: 6,
+      hasMoreBatches: true,
+    })
+    assert.deepEqual(planAudioBatchRange(59, 6), {
+      totalBatches: 12,
+      startBatchIndex: 6,
+      endBatchIndex: 12,
+      hasMoreBatches: false,
+    })
+
+    // Empty segments guard
+    assert.deepEqual(planAudioBatchRange(0, 0), {
+      totalBatches: 0,
+      startBatchIndex: 0,
+      endBatchIndex: 0,
+      hasMoreBatches: false,
+    })
+  })
+
+  it('validates persisted batch duration metadata safely', () => {
+    assert.deepEqual(parseAudioBatchDurations('[1000,2500,3000]', 3), [1000, 2500, 3000])
+    assert.equal(parseAudioBatchDurations('[1000,2500]', 3), null)
+    assert.equal(parseAudioBatchDurations('[1000,-1,3000]', 3), null)
+    assert.equal(parseAudioBatchDurations('not-json', 3), null)
+    assert.equal(parseAudioBatchDurations(undefined, 3), null)
   })
 })

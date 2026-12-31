@@ -3,7 +3,12 @@ import type { GeneratedScriptData, PodcastSpeakerId, WorkflowParams } from './ty
 import { WorkflowEntrypoint } from 'cloudflare:workers'
 import { formatSpeakerDisplayName } from '@/lib/cast-registry'
 import { getArticleTimestamp } from '@/lib/utils'
-import { getCalendarDate, parseTimezoneOffset } from '@/worker/workflow-security'
+import {
+  buildAudioContinuationInstanceId,
+  createIdempotentWorkflowInstance,
+  getCalendarDate,
+  parseTimezoneOffset,
+} from '@/worker/workflow-security'
 import {
   buildDialogueTimings,
   computeWavSegmentDurationMs,
@@ -13,6 +18,7 @@ import {
   WAV_HEADER_BYTES,
 } from './audio-multipart'
 import {
+  AUDIO_BATCH_SIZE,
   AUDIO_BATCH_STEP_CONFIG,
   buildAudioBatchKey,
   buildAudioMultipartStateKey,
@@ -21,8 +27,11 @@ import {
   buildRssCacheKey,
   IO_STEP_CONFIG,
   isAudioCheckpointForInstance,
+  MAX_BATCHES_PER_AUDIO_INSTANCE,
   MAX_TTS_SEGMENT_CHARS,
+  parseAudioBatchDurations,
   parseEpisodeCatalogIndex,
+  planAudioBatchRange,
   splitDialogueText,
   toCatalogStories,
   upsertEpisodeCatalogEntry,
@@ -33,6 +42,7 @@ interface Env extends CloudflareEnv {
   WORKER_ENV?: string
   HACKER_NEWS_KV: KVNamespace
   HACKER_NEWS_R2: R2Bucket
+  HACKER_NEWS_AUDIO_WORKFLOW?: Workflow<WorkflowParams>
   // TTS & Audio config
   TTS_PROVIDER?: string
   TTS_API_URL?: string
@@ -175,6 +185,10 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
     }
 
     // Output R2 Key: If forced rerun, append deterministic workflow event timestamp for CDN edge cache busting
+    const rootInstanceId = params.audioRootInstanceId?.trim() || event.instanceId
+    const partIndex = Number.isInteger(params.audioPartIndex) && (params.audioPartIndex as number) >= 0
+      ? (params.audioPartIndex as number)
+      : 0
     const isForced = Boolean(params.force)
     const basePodcastKey = `${displayDate.replaceAll('-', '/')}/${runEnv}/${variant}-${displayDate}.mp3`
     const podcastKey = params.audioKey || (isForced
@@ -186,6 +200,8 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
       displayDate,
       scriptKey,
       podcastKey,
+      rootInstanceId,
+      partIndex,
       isGeminiTTS,
       isForced,
     })
@@ -204,60 +220,60 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
       }
     }
 
-    // 3. Process in batches
-    const BATCH_SIZE = 5
-    const batchKeys: string[] = []
-    const segmentCheckpointKeys: string[] = []
-    const allSegmentDurationsMs: number[] = []
-    let hasAllSegmentDurations = isGeminiTTS
+    if (allSegments.length === 0) {
+      console.warn('No synthesizable audio segments, aborting audio generation')
+      return
+    }
 
-    for (let i = 0; i < allSegments.length; i += BATCH_SIZE) {
-      const batchIndex = Math.floor(i / BATCH_SIZE)
-      const batchSegments = allSegments.slice(i, i + BATCH_SIZE)
-
+    // 3. Process in bounded batches per Workflow instance so external TTS fetches stay well
+    // below the Cloudflare Workers Free Plan 50-subrequest limit across long scripts.
+    const canChainContinuation = Boolean(this.env.HACKER_NEWS_AUDIO_WORKFLOW)
+    const batchRange = planAudioBatchRange(
+      allSegments.length,
+      params.audioStartBatchIndex ?? 0,
+      AUDIO_BATCH_SIZE,
+      canChainContinuation ? MAX_BATCHES_PER_AUDIO_INSTANCE : Number.MAX_SAFE_INTEGER,
+    )
+    const allBatchPlans = Array.from({ length: batchRange.totalBatches }, (_, batchIndex) => {
+      const start = batchIndex * AUDIO_BATCH_SIZE
+      const batchSegments = allSegments.slice(start, start + AUDIO_BATCH_SIZE)
       const batchKeyInput = {
         displayDate,
         runEnv,
         variant,
-        instanceId: event.instanceId,
+        instanceId: rootInstanceId,
         batchIndex,
       }
-      const deterministicBatchKey = buildAudioBatchKey(batchKeyInput)
-      const segmentKeys = batchSegments.map((_, index) =>
-        buildAudioSegmentKey({ ...batchKeyInput, segmentIndex: index }),
-      )
-      segmentCheckpointKeys.push(...segmentKeys)
+      return {
+        batchIndex,
+        batchSegments,
+        deterministicBatchKey: buildAudioBatchKey(batchKeyInput),
+        segmentKeys: batchSegments.map((_, index) =>
+          buildAudioSegmentKey({ ...batchKeyInput, segmentIndex: index }),
+        ),
+      }
+    })
+    const batchKeys = allBatchPlans.map(plan => plan.deterministicBatchKey)
+    const segmentCheckpointKeys = allBatchPlans.flatMap(plan => plan.segmentKeys)
+    const currentPartDurationsByBatch = new Map<number, number[] | null>()
+    const trippedGeminiConfigIds = new Set<string>()
 
-      // To avoid exceeding Cloudflare Workers Free limit (50 external subrequests per invocation),
-      // suspend every batch (<= 5 TTS calls plus any key failover attempts per invocation).
-      if (batchIndex > 0) {
+    for (let batchIndex = batchRange.startBatchIndex; batchIndex < batchRange.endBatchIndex; batchIndex += 1) {
+      const { batchSegments, deterministicBatchKey, segmentKeys } = allBatchPlans[batchIndex]
+
+      if (batchIndex > batchRange.startBatchIndex) {
         await step.sleep(`pause before audio batch ${batchIndex + 1}`, '1 second')
       }
 
-      const trippedGeminiConfigIds = new Set<string>()
       const batchResult = await step.do(`create audio batch ${batchIndex + 1}`, AUDIO_BATCH_STEP_CONFIG, async () => {
         const existingBatch = await this.env.HACKER_NEWS_R2.head(deterministicBatchKey)
         if (existingBatch) {
-          let existingDurations: number[] | null = null
-          const rawDurations = existingBatch.customMetadata?.segmentDurationsMs
-          if (rawDurations) {
-            try {
-              const parsed = JSON.parse(rawDurations) as unknown
-              if (
-                Array.isArray(parsed)
-                && parsed.length === batchSegments.length
-                && parsed.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0)
-              ) {
-                existingDurations = parsed
-              }
-            }
-            catch {
-              existingDurations = null
-            }
-          }
           return {
             key: deterministicBatchKey,
-            segmentDurationsMs: existingDurations,
+            segmentDurationsMs: parseAudioBatchDurations(
+              existingBatch.customMetadata?.segmentDurationsMs,
+              batchSegments.length,
+            ),
           }
         }
 
@@ -313,12 +329,79 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
         }
       })
 
-      batchKeys.push(batchResult.key)
-      if (hasAllSegmentDurations && batchResult.segmentDurationsMs) {
-        allSegmentDurationsMs.push(...batchResult.segmentDurationsMs)
+      currentPartDurationsByBatch.set(batchIndex, batchResult.segmentDurationsMs)
+    }
+
+    if (batchRange.hasMoreBatches && this.env.HACKER_NEWS_AUDIO_WORKFLOW) {
+      const audioWorkflow = this.env.HACKER_NEWS_AUDIO_WORKFLOW
+      const nextPartIndex = partIndex + 1
+      const nextInstanceId = await step.do(`trigger audio continuation part ${nextPartIndex}`, IO_STEP_CONFIG, async () => {
+        const continuationId = await buildAudioContinuationInstanceId(rootInstanceId, nextPartIndex)
+        const { instance, duplicateDetected } = await createIdempotentWorkflowInstance(audioWorkflow, {
+          id: continuationId,
+          params: {
+            today: displayDate,
+            variant,
+            phase: 'audio',
+            force: isForced,
+            audioKey: podcastKey,
+            audioRootInstanceId: rootInstanceId,
+            audioPartIndex: nextPartIndex,
+            audioStartBatchIndex: batchRange.endBatchIndex,
+          },
+        })
+        console.info('Triggered audio continuation workflow', {
+          rootInstanceId,
+          nextPartIndex,
+          nextStartBatchIndex: batchRange.endBatchIndex,
+          totalBatches: batchRange.totalBatches,
+          continuationInstanceId: instance.id,
+          duplicateDetected,
+        })
+        return instance.id
+      })
+
+      return {
+        continuedInstanceId: nextInstanceId,
+        podcastKey,
+        completedBatches: batchRange.endBatchIndex,
+        totalBatches: batchRange.totalBatches,
       }
-      else {
-        hasAllSegmentDurations = false
+    }
+
+    let priorDurationsByBatch: Record<number, number[] | null> = {}
+    if (isGeminiTTS && batchRange.startBatchIndex > 0) {
+      priorDurationsByBatch = await step.do('load prior audio batch metadata', IO_STEP_CONFIG, async () => {
+        const collected: Record<number, number[] | null> = {}
+        for (let priorIndex = 0; priorIndex < batchRange.startBatchIndex; priorIndex += 1) {
+          const plan = allBatchPlans[priorIndex]
+          const existingBatch = await this.env.HACKER_NEWS_R2.head(plan.deterministicBatchKey)
+          if (!existingBatch) {
+            throw new Error(`Missing prior audio batch file: ${plan.deterministicBatchKey}`)
+          }
+          collected[priorIndex] = parseAudioBatchDurations(
+            existingBatch.customMetadata?.segmentDurationsMs,
+            plan.batchSegments.length,
+          )
+        }
+        return collected
+      })
+    }
+
+    const allSegmentDurationsMs: number[] = []
+    let hasAllSegmentDurations = isGeminiTTS
+    if (hasAllSegmentDurations) {
+      for (let batchIndex = 0; batchIndex < batchRange.totalBatches; batchIndex += 1) {
+        const durations = batchIndex < batchRange.startBatchIndex
+          ? priorDurationsByBatch[batchIndex]
+          : currentPartDurationsByBatch.get(batchIndex)
+        if (durations) {
+          allSegmentDurationsMs.push(...durations)
+        }
+        else {
+          hasAllSegmentDurations = false
+          break
+        }
       }
     }
 
@@ -333,7 +416,7 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
     // 4. Merge all batches with bounded-memory R2 multipart streams.
     const completedAudioLength = await step.do('check final audio checkpoint', IO_STEP_CONFIG, async () => {
       const existingAudio = await this.env.HACKER_NEWS_R2.head(podcastKey)
-      if (isAudioCheckpointForInstance(existingAudio, event.instanceId)) {
+      if (isAudioCheckpointForInstance(existingAudio, rootInstanceId)) {
         return existingAudio?.size || 0
       }
       return null
@@ -343,7 +426,7 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
       displayDate,
       runEnv,
       variant,
-      instanceId: event.instanceId,
+      instanceId: rootInstanceId,
       batchIndex: 0,
     })
     let totalLength = completedAudioLength ?? 0
@@ -375,7 +458,7 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
             contentType: isGeminiTTS ? 'audio/wav' : 'audio/mpeg',
             cacheControl: 'public, max-age=31536000, immutable',
           },
-          customMetadata: { workflowInstanceId: event.instanceId },
+          customMetadata: { workflowInstanceId: rootInstanceId },
         })
         const checkpoint: AudioMultipartCheckpoint = {
           version: 1,
@@ -411,7 +494,7 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
 
         totalLength = await step.do('complete audio multipart upload', AUDIO_BATCH_STEP_CONFIG, async () => {
           const existingAudio = await this.env.HACKER_NEWS_R2.head(podcastKey)
-          if (isAudioCheckpointForInstance(existingAudio, event.instanceId)) {
+          if (isAudioCheckpointForInstance(existingAudio, rootInstanceId)) {
             return existingAudio?.size || 0
           }
 
@@ -427,7 +510,7 @@ export class PodcastAudioWorkflow extends WorkflowEntrypoint<Env, WorkflowParams
         try {
           await step.do('abort failed audio multipart upload', IO_STEP_CONFIG, async () => {
             const existingAudio = await this.env.HACKER_NEWS_R2.head(podcastKey)
-            if (!isAudioCheckpointForInstance(existingAudio, event.instanceId)) {
+            if (!isAudioCheckpointForInstance(existingAudio, rootInstanceId)) {
               const multipart = this.env.HACKER_NEWS_R2.resumeMultipartUpload(podcastKey, uploadId)
               await multipart.abort()
             }

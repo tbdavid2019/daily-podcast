@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   authenticateWorkflowRequest,
+  buildAudioContinuationInstanceId,
   buildChildWorkflowInstanceId,
   buildWorkflowInstanceId,
   createIdempotentWorkflowInstance,
@@ -279,5 +280,19 @@ describe('scheduled cron routing', () => {
   it('falls back safely to hacker-news variant when cron is unspecified', () => {
     assert.equal(getScheduledVariant(undefined), 'hacker-news')
     assert.equal(getScheduledVariant(''), 'hacker-news')
+  })
+})
+
+describe('audio continuation instance IDs', () => {
+  it('derives deterministic unique IDs per root instance and continuation part', async () => {
+    const p1 = await buildAudioContinuationInstanceId('podcast-audio-child-abc', 1)
+    const p1Repeat = await buildAudioContinuationInstanceId('podcast-audio-child-abc', 1)
+    const p2 = await buildAudioContinuationInstanceId('podcast-audio-child-abc', 2)
+
+    assert.equal(p1, p1Repeat)
+    assert.notEqual(p1, p2)
+    assert.match(p1, /^podcast-audio-cont-[0-9a-f]{32}-p1$/)
+    assert.ok(p1.length < 100)
+    await assert.rejects(buildAudioContinuationInstanceId('podcast-audio-child-abc', 0))
   })
 })

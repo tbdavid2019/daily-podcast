@@ -2,6 +2,13 @@
 
 本專案的所有更新歷史紀錄。最新的變更會排在最上方。
 
+## [2026-12-31] 修復長篇音檔超過 Free Plan 50 Subrequest 上限與補產今日音檔／影片
+
+- **新增 `PodcastAudioWorkflow` 跨實例接續機制 (`workflow/audio.ts`、`workflow/efficiency.ts`、`workflow/types.ts`、`worker/workflow-security.ts`)**：
+  - 排查 `2026-12-31` 中文版因對話達 59 段（12 批），在執行第 11 批（第 51 段 TTS 請求）時於 `create audio batch 11-1` 觸發 `Too many subrequests by single Worker invocation` 中止，連帶造成 RSS 與 Top 3 影片皆無法產出之問題。
+  - 引入 `planAudioBatchRange()` 與 `parseAudioBatchDurations()`，將單一 `PodcastAudioWorkflow` 實例的合成上限鎖定為 `MAX_BATCHES_PER_AUDIO_INSTANCE = 6`（最多 30 段 TTS 請求），超過時透過 `HACKER_NEWS_AUDIO_WORKFLOW` 搭配確定性續接 ID（`buildAudioContinuationInstanceId()` + `createIdempotentWorkflowInstance()`）自動接續下一個 Workflow 實例，並沿用 `rootInstanceId` 共用 R2 暫存與分段合併權限；最終分段合併前先自 R2 `head` 讀取前段 `segmentDurationsMs`，完整保留毫秒級逐字稿時間軸、`publish final audio metadata` 與影片派送。
+  - 擴充 `tests/workflow-efficiency.test.ts` 與 `tests/workflow-security.test.ts` 驗證批次切分、時間軸詮釋資料驗證與續接 ID 確定性。
+
 ## [2026-12-29] 整合 Top 3 直式短影音自動化管線與單集網頁播放器
 
 - **新增自動化影片渲染管線 (`video-pipeline/`、`.github/workflows/render-videos.yml`)**：

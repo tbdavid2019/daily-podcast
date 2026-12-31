@@ -249,6 +249,14 @@ export async function buildChildWorkflowInstanceId(parentInstanceId: string): Pr
   return `podcast-audio-child-${digest.slice(0, 32)}`
 }
 
+export async function buildAudioContinuationInstanceId(rootInstanceId: string, partIndex: number): Promise<string> {
+  if (!Number.isInteger(partIndex) || partIndex < 1) {
+    throw new Error('partIndex must be a positive integer')
+  }
+  const digest = await sha256Hex(`podcast-audio-cont:${rootInstanceId}:${partIndex}`)
+  return `podcast-audio-cont-${digest.slice(0, 32)}-p${partIndex}`
+}
+
 export async function createIdempotentWorkflowInstance<Params, Instance extends WorkflowInstanceHandle>(
   binding: WorkflowBindingLike<Params, Instance>,
   options: { id: string, params: Params },

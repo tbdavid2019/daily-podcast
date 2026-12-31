@@ -5,6 +5,8 @@ export const AI_SDK_MAX_RETRIES = 0
 export const MAX_DIALOGUE_LINES = 34
 export const MAX_DIALOGUE_LINE_CHARS = 380
 export const MAX_TTS_SEGMENT_CHARS = 400
+export const AUDIO_BATCH_SIZE = 5
+export const MAX_BATCHES_PER_AUDIO_INSTANCE = 6
 export const STORY_CONTENT_CHECKPOINT_ROOT = 'workflow-state/story-content/'
 
 export interface DialoguePlan {
@@ -762,6 +764,64 @@ export function isAudioCheckpointForInstance(
   instanceId: string,
 ): boolean {
   return object?.customMetadata?.workflowInstanceId === instanceId
+}
+
+export function parseAudioBatchDurations(
+  rawDurations: string | undefined,
+  expectedLength: number,
+): number[] | null {
+  if (!rawDurations) {
+    return null
+  }
+  try {
+    const parsed = JSON.parse(rawDurations) as unknown
+    if (
+      Array.isArray(parsed)
+      && parsed.length === expectedLength
+      && parsed.every(item => typeof item === 'number' && Number.isFinite(item) && item >= 0)
+    ) {
+      return parsed
+    }
+  }
+  catch {
+    return null
+  }
+  return null
+}
+
+export interface AudioBatchRangePlan {
+  totalBatches: number
+  startBatchIndex: number
+  endBatchIndex: number
+  hasMoreBatches: boolean
+}
+
+export function planAudioBatchRange(
+  segmentCount: number,
+  requestedStartBatchIndex = 0,
+  batchSize = AUDIO_BATCH_SIZE,
+  maxBatchesPerInstance = MAX_BATCHES_PER_AUDIO_INSTANCE,
+): AudioBatchRangePlan {
+  const totalBatches = Math.ceil(Math.max(0, segmentCount) / batchSize)
+  if (totalBatches === 0) {
+    return {
+      totalBatches: 0,
+      startBatchIndex: 0,
+      endBatchIndex: 0,
+      hasMoreBatches: false,
+    }
+  }
+
+  const normalizedStart = Number.isFinite(requestedStartBatchIndex) ? Math.floor(requestedStartBatchIndex) : 0
+  const startBatchIndex = Math.min(totalBatches, Math.max(0, normalizedStart))
+  const endBatchIndex = Math.min(totalBatches, startBatchIndex + maxBatchesPerInstance)
+
+  return {
+    totalBatches,
+    startBatchIndex,
+    endBatchIndex,
+    hasMoreBatches: endBatchIndex < totalBatches,
+  }
 }
 
 export function buildEpisodeIndexKey(runEnv: string, variant = 'hacker-news'): string {

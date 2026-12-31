@@ -9,6 +9,9 @@ export interface WorkflowParams {
   phase?: 'script' | 'audio' // Default: 'script'
   type?: string // Alias for variant, for user convenience (e.g. 'main')
   audioKey?: string
+  audioRootInstanceId?: string
+  audioPartIndex?: number
+  audioStartBatchIndex?: number
 }
 
 export interface PodcastDialogueLine {
